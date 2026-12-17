@@ -34,3 +34,7 @@ jobs:
 
       - name: Test
         run: dotnet test --no-build --verbosity normal --blame-hang-timeout 3m --blame-hang-dump-type none
+
+      - name: Test the standalone student list example
+        if: matrix.sdk == '11.0.x'
+        run: dotnet test samples/Students/Students.csproj
