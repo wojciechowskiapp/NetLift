@@ -334,6 +334,9 @@ public sealed class ModernizeCommand : AsyncCommand<ModernizeCommand.Settings>
             // If analyze-only, stop here
             if (options.AnalyzeOnly)
             {
+                result.Warnings.AddRange(analysis.Diagnostics
+                    .Where(d => d.Severity == DiagnosticSeverity.Warning)
+                    .Select(d => d.Message));
                 result.Success = true;
                 return result;
             }
@@ -525,6 +528,11 @@ public sealed class ModernizeCommand : AsyncCommand<ModernizeCommand.Settings>
             if (warnings.Count > 0)
             {
                 AnsiConsole.MarkupLine($"[yellow]Warnings:[/] {warnings.Count}");
+                foreach (var warning in warnings)
+                {
+                    var location = warning.Line is int line ? $"{Path.GetFileName(warning.FilePath)}:{line} " : "";
+                    AnsiConsole.MarkupLineInterpolated($"  [yellow]{warning.Code}[/] {location}{warning.Message}");
+                }
             }
 
             if (errors.Count > 0)

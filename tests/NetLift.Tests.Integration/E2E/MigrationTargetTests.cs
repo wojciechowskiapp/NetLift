@@ -10,6 +10,49 @@ namespace NetLift.Tests.Integration.E2E;
 public sealed class MigrationTargetTests : E2ETestBase
 {
     [Theory]
+    [InlineData("migrate", "Mvc5Basic.sln", "--dryrun")]
+    [InlineData("migrate", "Mvc5Basic.sln", "--dry-run-output", "report.md")]
+    [InlineData("modernize", "Mvc5Basic/Mvc5Basic.csproj", "--pattern", "cqrs", "--dryrun")]
+    public async Task InvalidPreviewOptions_FailBeforeAnyWrites(params string[] args)
+    {
+        CopyFixtureToWorkingDirectory();
+        var before = Snapshot();
+        var (exit, output) = await RunAsync(args);
+        exit.Should().NotBe(0);
+        output.Should().Contain("dry");
+        Snapshot().Should().BeEquivalentTo(before);
+    }
+
+    [Theory]
+    [InlineData("Missing.csproj", null)]
+    [InlineData("Broken.csproj", "<blah>")]
+    [InlineData("Modern.csproj", "<Project Sdk='Microsoft.NET.Sdk'><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>")]
+    [InlineData("Legacy.vbproj", "<Project xmlns='http://schemas.microsoft.com/developer/msbuild/2003'/>")]
+    public async Task InvalidSecondProject_FailsPreviewAndLeavesBothProjectsUntouched(string file, string? content)
+    {
+        CopyFixtureToWorkingDirectory();
+        if (content != null)
+            File.WriteAllText(Path.Combine(WorkingDirectory, file), content);
+
+        var sln = Path.Combine(WorkingDirectory, "Mvc5Basic.sln");
+        var second = $"Project(\"{{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}}\") = \"Other [test]\", \"{file}\", \"{{EF37937A-7B71-417E-8515-42EB30B96E0E}}\"\nEndProject";
+        File.WriteAllText(sln, File.ReadAllText(sln).Replace("EndProject", $"EndProject\n{second}"));
+        var before = Snapshot();
+
+        var preview = await RunAsync("migrate", "Mvc5Basic.sln", "--dry-run", "--dry-run-output", "report.md");
+        preview.Exit.Should().NotBe(0);
+        var report = Path.Combine(WorkingDirectory, "report.md");
+        File.ReadAllText(report).Should().Contain(file).And.Contain("Migration would fail");
+        File.Delete(report);
+        Snapshot().Should().BeEquivalentTo(before);
+
+        var apply = await RunAsync("migrate", "Mvc5Basic.sln", "--no-backup");
+        apply.Exit.Should().NotBe(0);
+        apply.Output.Should().Contain(file);
+        Snapshot().Should().BeEquivalentTo(before);
+    }
+
+    [Theory]
     [InlineData("analyze", "net111.0")]
     [InlineData("migrate", "net11")]
     public async Task UnknownTarget_IsRejectedBeforeWriting(string command, string target)
@@ -30,18 +73,19 @@ public sealed class MigrationTargetTests : E2ETestBase
         var (exit, output) = await RunAsync("migrate", "Mvc5Basic.sln");
 
         exit.Should().NotBe(0);
-        output.Should().Contain("No projects were processed");
+        output.Should().Contain("Mvc5Basic.csproj");
     }
 
     [Fact]
     public async Task Migrate_PreviewLeavesTheSolutionUntouched()
     {
-        CopyFixtureToWorkingDirectory();
+        const string folder = "Shop [dev]";
+        CopyDirectory(FixturePath, Path.Combine(WorkingDirectory, folder));
         var before = Snapshot();
-        var (exit, output) = await RunAsync("migrate", "Mvc5Basic.sln", "--dry-run");
+        var (exit, output) = await RunAsync("migrate", Path.Combine(folder, "Mvc5Basic.sln"), "--dry-run");
 
         exit.Should().Be(0, output);
-        output.Should().Contain("net11.0");
+        output.Should().Contain("net11.0").And.Contain(folder);
         Snapshot().Should().BeEquivalentTo(before);
     }
 

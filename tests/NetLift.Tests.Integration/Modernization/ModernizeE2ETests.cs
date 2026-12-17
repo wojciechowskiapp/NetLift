@@ -308,6 +308,45 @@ public class ModernizeE2ETests : IClassFixture<ModernizeE2EFixture>
 
     #region Tests requiring separate execution (different options or setup)
 
+    [Fact]
+    public async Task AnalyzeAsync_AddToCart_WarnsAboutPossibleWriteAndKeepsQueryCandidate()
+    {
+        var directory = Directory.CreateTempSubdirectory("netlift-query-review-");
+        try
+        {
+            var path = Path.Combine(directory.FullName, "ShoppingCartController.cs");
+            await File.WriteAllTextAsync(path, """
+                public class ShoppingCartController : Controller
+                {
+                    public ActionResult AddToCart(Album album)
+                    {
+                        cart.AddToCart(album);
+                        return RedirectToAction("Index");
+                    }
+                }
+                """);
+            var project = new ProjectInfo
+            {
+                FilePath = Path.Combine(directory.FullName, "Store.csproj"),
+                CompileItems = [new CompileItem { Include = path }]
+            };
+
+            var analysis = await CreateModernizationOrchestrator().AnalyzeAsync(
+                project, new ModernizationOptions { AnalyzeOnly = true });
+
+            analysis.PotentialCommands.Should().BeEmpty();
+            analysis.PotentialQueries.Should().ContainSingle().Which.Source.ActionName.Should().Be("AddToCart");
+            var warning = analysis.Diagnostics.Should().ContainSingle(d => d.Code == "MOD012").Which;
+            warning.Message.Should().Contain("GET ShoppingCartController.AddToCart").And.Contain("AddToCart()");
+            warning.FilePath.Should().Be(path);
+            warning.Line.Should().Be(5);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -1,80 +1,55 @@
 # NetLift
 
-[![Build](https://github.com/wojciechowskiapp/NetLift/actions/workflows/build.yml/badge.svg)](https://github.com/wojciechowskiapp/NetLift/actions/workflows/build.yml)
+NetLift is a small C# and Roslyn experiment for moving ASP.NET MVC 5 and Web API projects from .NET Framework to modern .NET. It shows which dependencies need attention and previews edits to project files and source code.
 
-NetLift is a C# command-line tool for moving ASP.NET MVC 5 and Web API projects from .NET Framework to modern .NET. It inspects a solution, flags dependencies for review and previews changes to project files and C# source. The migration and the optional CQRS refactoring are separate commands.
-
-## Try it on an MVC 5 project
-
-Install the [.NET 11 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/11.0) and run these commands from the repository root. The sample targets .NET Framework 4.8. You can inspect its source without running the application.
-
-```bash
-dotnet build NetLift.sln
-dotnet run --no-build --project src/NetLift.Cli -- analyze tests/fixtures/mvc5-basic/Mvc5Basic.sln --target net11.0 --verbose --output ./out
+```mermaid
+flowchart LR
+  A[Analyze] --> B[Preview edits] --> C{Human review}
+  C -->|Approve| D[Migrate a copy] --> E[Build and test]
+  C -->|Revise| B
 ```
 
-![NetLift analysis of Mvc5Basic for .NET 11. One project has 19 package dependencies, one error and six warnings.](docs/analysis.png)
+## Try the MVC 5 sample
 
-Open `out/analysis.json` for the full list of issues. For example, the sample references `Microsoft.AspNet.Mvc`. Find the controllers that use `System.Web.Mvc` and check how their routes and action results will work in ASP.NET Core. Treat the CLI’s estimated automation percentage as a rough guide. Build and test the migrated solution to check compatibility.
+Install the [.NET 11 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/11.0). Run these commands from the repository root. They write the CLI and reports under `out/` and leave the sample unchanged.
 
-### Get a report for a script
-
-```bash
-dotnet run --no-build --project src/NetLift.Cli -- analyze tests/fixtures/mvc5-basic/Mvc5Basic.sln --output ./out --json --html > report.json
+```sh
+dotnet publish src/NetLift.Cli -o out/cli
+dotnet out/cli/NetLift.Cli.dll analyze tests/fixtures/mvc5-basic/Mvc5Basic.sln --verbose --output out/report
+dotnet out/cli/NetLift.Cli.dll migrate tests/fixtures/mvc5-basic/Mvc5Basic.sln --dry-run
 ```
 
-`--json` writes the same report to stdout and `analysis.json`. Use `--no-build` after building the CLI to keep build messages out of stdout. Warnings about missing projects, unreadable project files and circular dependencies go to stderr. Check these even when analysis succeeds. Add `--html` for `analysis.html`. Without `--output`, reports go in `netlift-report` beside the solution.
+![Mvc5Basic analysis for .NET 11. One project has 19 package dependencies, one error and six warnings.](docs/analysis.png)
 
-## Preview a migration
+Start with `Microsoft.AspNet.Mvc` in `out/report/analysis.json`. Find a controller that imports `System.Web.Mvc`. Which route and response should still work after conversion?
 
-Use a clean branch or a disposable copy of your application. These examples assume a neighbouring checkout with a solution at `../Shop/Shop.sln` and a web project at `../Shop/Web/Web.csproj`.
+## Migrate your application
 
-```bash
-dotnet run --no-build --project src/NetLift.Cli -- migrate ../Shop/Shop.sln --target net11.0 --dry-run
+| Step | What to check |
+| --- | --- |
+| Choose a target | `analyze` and `migrate` default to `net11.0`. Use `--target net10.0` for .NET 10. Older targets down to `net6.0` are available. Check [support dates](https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core). |
+| Inspect the input | Use a classic `.sln` with legacy C# projects. Migration stops before edits if a project is missing, unreadable, already SDK-style or written in another language. |
+| Review the preview | Replace the sample path above with a disposable copy. Check package removals and source edits. Use `--dry-run-output plan.md` together with `--dry-run` to save a report. |
+| Apply and verify | Removing `--dry-run` **edits files in place**. Review the diff and new files. On trusted code, run `dotnet out/cli/NetLift.Cli.dll validate path/to/Shop.sln` to build and run tests. |
+
+**Sign-in needs manual work.** NetLift lists excluded OWIN and ASP.NET Identity packages. Port the middleware and test protected routes before and after signing in.
+
+For scripts, `analyze --json` sends the saved report to stdout and diagnostics to stderr. Check the project count for skipped inputs. The [optional agent guide](docs/ai-assisted-migration.md) includes a [preview skill](skills/netlift-migration/SKILL.md) and a proposal for a read-only MCP adapter.
+
+## Review CQRS separately
+
+```sh
+dotnet out/cli/NetLift.Cli.dll modernize tests/fixtures/mvc5-basic/Mvc5Basic/Mvc5Basic.csproj --pattern cqrs --analyze-only
 ```
 
-The CLI itself builds for .NET 11 with the .NET 11 SDK. For source builds with SDKs 8 through 10, the project files select `net8.0`. The migration target is a separate choice.
+A proposed query can still write data. In [MvcMusicStore](https://github.com/wojciechowskiapp/MvcMusicStore.LegacyMigration/pull/2), the generated [shopping cart query](https://github.com/wojciechowskiapp/MvcMusicStore.LegacyMigration/blob/c1b7723bf261bd1b6307e00a85c841287235fdc7/MvcMusicStore/Application/ShoppingCart/Queries/ShoppingCartAddToCartQuery.cs#L40-L47) calls `AddToCart`. **MOD012** flags standalone calls like this in GET or HEAD query candidates. Follow the call to verify its effects.
 
-Both `analyze` and `migrate` default to `net11.0`. Use `--target net10.0` for .NET 10. The CLI also accepts `net6.0` through `net9.0` for compatibility with older migrations. Check [Microsoft’s .NET support policy](https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core) when choosing a target. [.NET Framework 4.8.1 remains supported on supported Windows versions](https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-framework).
+In this revision, replacing `--analyze-only` with `--dry-run` plans file edits in memory. **On older builds such as [74e707b](https://github.com/wojciechowskiapp/NetLift/tree/74e707b9896f91377c2ada7fd7a4c1f933519069), keep `--analyze-only`.** A bug allowed `modernize --dry-run` to write files.
 
-To apply the edits, repeat the migration without `--dry-run`. This writes files in place. NetLift can convert project files to SDK style, move dependencies from `packages.config` to `PackageReference`, and rewrite parts of MVC, configuration and Entity Framework code.
+![CQRS preview on Mvc5Basic. Seven new files and one edit planned, four warnings, no project files written.](docs/modernize.png)
 
-**Review sign-in before deploying.** The migration excludes legacy OWIN and ASP.NET Identity packages from the new project file and lists them for manual review. You still need to port authentication and middleware and test access to protected routes.
+## Development
 
-```bash
-dotnet run --no-build --project src/NetLift.Cli -- validate ../Shop/Shop.sln
-```
+Run `dotnet test NetLift.sln`. SDK 11 builds the CLI for .NET 11. SDKs 8 through 10 select .NET 8. Building a migrated application requires an SDK that supports its target.
 
-`validate` attempts a build and runs the solution’s tests. Use it only on code you trust. Run the application’s existing acceptance tests too. A successful build alone cannot tell you if a shopping basket still survives sign-in.
-
-## Inspect CQRS candidates separately
-
-```bash
-dotnet run --no-build --project src/NetLift.Cli -- modernize ../Shop/Web/Web.csproj --pattern cqrs --analyze-only
-```
-
-Pass a specific `.csproj` if an older solution lists a web application as a generic C# project. `--analyze-only` stops after identifying potential commands and queries. Running `modernize` without a preview option can modify the project.
-
-In this revision, `modernize --dry-run` goes one step further and plans file generation and controller edits in memory. **On older builds such as [74e707b](https://github.com/wojciechowskiapp/NetLift/tree/74e707b9896f91377c2ada7fd7a4c1f933519069), use `--analyze-only` instead.** A bug allowed `modernize` to write files during a dry run.
-
-On the MVC 5 sample, the fixed preview plans seven new files and one edit. Use `--verbose` to see the warnings.
-
-![NetLift previews CQRS for Mvc5Basic. It plans seven new files and one edit, reports four warnings and writes no project files.](docs/modernize.png)
-
-NetLift uses Roslyn syntax analysis. An action can hide a database write behind an ordinary method call. In the [MvcMusicStore sample pull request](https://github.com/wojciechowskiapp/MvcMusicStore.LegacyMigration/pull/2), the generated [`ShoppingCartAddToCartQuery`](https://github.com/wojciechowskiapp/MvcMusicStore.LegacyMigration/blob/c1b7723bf261bd1b6307e00a85c841287235fdc7/MvcMusicStore/Application/ShoppingCart/Queries/ShoppingCartAddToCartQuery.cs#L40-L47) calls `AddToCart`, which saves changes. Review each proposed query for side effects before applying a refactor.
-
-Other historical sample diffs cover [ContosoUniversity](https://github.com/wojciechowskiapp/ContosoUniversity.LegacyMigration/pull/2) and [eShopModernizing](https://github.com/wojciechowskiapp/eShopModernizing.LegacyMigration/pull/2). These examples used earlier versions of NetLift.
-
-## Scope and tests
-
-NetLift focuses on C# web projects in classic `.sln` files. It does not convert Web Forms pages, WPF screens or Windows Forms UIs. Review code that depends on authentication, session state, request lifetimes or database writes. The CLI runs locally without a language model or an AI API key.
-
-Run the NetLift test suite from the repository root.
-
-```bash
-dotnet test NetLift.sln
-```
-
-## License
-
-See [LICENSE](LICENSE) for the [AGPL-3.0](LICENSE-AGPL) and [commercial](LICENSE-COMMERCIAL) options.
+[ContosoUniversity example](https://github.com/wojciechowskiapp/ContosoUniversity.LegacyMigration/pull/2) · [eShopModernizing example](https://github.com/wojciechowskiapp/eShopModernizing.LegacyMigration/pull/2) · [License options](LICENSE) · [AGPL-3.0](LICENSE-AGPL) · [Commercial](LICENSE-COMMERCIAL)

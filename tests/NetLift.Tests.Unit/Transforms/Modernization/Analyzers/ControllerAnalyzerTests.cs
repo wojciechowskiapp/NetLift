@@ -2,6 +2,7 @@ using FluentAssertions;
 using NetLift.Core.Models;
 using NetLift.Transforms.Modernization.Analyzers;
 using Xunit;
+using DiagnosticSeverity = NetLift.Core.Models.Modernization.DiagnosticSeverity;
 
 namespace NetLift.Tests.Unit.Transforms.Modernization.Analyzers;
 
@@ -441,6 +442,69 @@ namespace TestApp.Controllers
         result.Should().NotBeNull();
         var action = result!.Actions[0];
         action.IsCommand.Should().BeTrue();
+        action.IsQuery.Should().BeFalse();
+        action.Diagnostics.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("HttpGet", "cart.AddToCart(album);", "AddToCart")]
+    [InlineData("HttpGet", "cart?.AddToCart(album);", "AddToCart")]
+    [InlineData("HttpHead", "cart.PutAlbumInBasket(album);", "PutAlbumInBasket")]
+    [InlineData("HttpGet", "SaveSomething(album);", "SaveSomething")]
+    [InlineData("HttpGet", "await cart.SaveAlbumAsync(album);", "SaveAlbumAsync")]
+    public async Task AnalyzeAsync_QueryWithPossibleWrite_RequestsReviewWithoutReclassification(
+        string attribute, string statement, string call)
+    {
+        var source = $$"""
+            class ShoppingCartController : Controller
+            {
+                [{{attribute}}]
+                public async Task<ActionResult> Details(Album album)
+                {
+                    {{statement}}
+                    return View(album);
+                }
+            }
+            """;
+
+        var result = await _analyzer.AnalyzeAsync("ShoppingCartController.cs", source);
+
+        var action = result!.Actions.Should().ContainSingle().Which;
+        action.IsQuery.Should().BeTrue();
+        action.IsCommand.Should().BeFalse();
+        var warning = action.Diagnostics.Should().ContainSingle().Which;
+        warning.Code.Should().Be("MOD012");
+        warning.Severity.Should().Be(DiagnosticSeverity.Warning);
+        warning.FilePath.Should().Be("ShoppingCartController.cs");
+        warning.Line.Should().Be(6);
+        warning.Message.Should().Contain("ShoppingCartController.Details").And.Contain(call);
+    }
+
+    [Theory]
+    [InlineData("customer.Address();")]
+    [InlineData("cart.GetAddedAlbums();")]
+    [InlineData("var day = start.AddDays(1);")]
+    [InlineData("var preview = cart.CreatePreview();")]
+    [InlineData("void Later() { cart.AddToCart(album); }")]
+    [InlineData("Action later = () => { cart.AddToCart(album); };")]
+    public async Task AnalyzeAsync_QueryWithoutStandaloneWrite_DoesNotWarn(string statement)
+    {
+        var source = $$"""
+            class ShoppingCartController : Controller
+            {
+                public ActionResult Details(Album album)
+                {
+                    {{statement}}
+                    return View(album);
+                }
+            }
+            """;
+
+        var result = await _analyzer.AnalyzeAsync("ShoppingCartController.cs", source);
+
+        var action = result!.Actions.Should().ContainSingle().Which;
+        action.IsQuery.Should().BeTrue();
+        action.Diagnostics.Should().BeEmpty();
     }
 
     [Fact]

@@ -190,6 +190,13 @@ app.Configure(config =>
 {
     config.SetApplicationName("netlift");
     config.SetApplicationVersion("0.1.0");
+    // Ignoring an unknown option such as --dryrun can turn a preview into an edit.
+    config.UseStrictParsing();
+    config.SetExceptionHandler(ex =>
+    {
+        Console.Error.WriteLine(ex.Message);
+        return 1;
+    });
 
     config.AddCommand<AnalyzeCommand>("analyze")
         .WithDescription("Analyze a solution for migration readiness")
@@ -219,7 +226,6 @@ app.Configure(config =>
         .WithExample(new[] { "validate", "MySolution.sln", "--format", "json" });
 
 #if DEBUG
-    config.PropagateExceptions();
     config.ValidateExamples();
 #endif
 });

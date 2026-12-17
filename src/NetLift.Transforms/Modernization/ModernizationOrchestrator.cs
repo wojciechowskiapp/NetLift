@@ -79,6 +79,8 @@ public class ModernizationOrchestrator : IModernizationOrchestrator
         {
             foreach (var action in controller.Actions)
             {
+                diagnostics.AddRange(action.Diagnostics);
+
                 // Skip trivial actions that don't need CQRS handlers
                 if (action.IsTrivial)
                 {

@@ -34,6 +34,17 @@ public sealed class AnalyzeCommandTests : IDisposable
     }
 
     [Fact]
+    public async Task Json_MissingOptionValueLeavesStdoutEmpty()
+    {
+        CreateSolution();
+        var (exitCode, stdout, stderr) = await AnalyzeAsync(Solution, "--json", "--target");
+
+        exitCode.Should().NotBe(0);
+        stdout.Should().BeEmpty();
+        stderr.Should().Contain("target");
+    }
+
+    [Fact]
     public async Task Summary_TreatsBracketsInNamesAndPathsAsText()
     {
         CreateSolution();

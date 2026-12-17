@@ -9,6 +9,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 12
     strategy:
       matrix:
         sdk: ['8.0.x', '11.0.x']
@@ -32,4 +33,4 @@ jobs:
         run: dotnet build --no-restore
 
       - name: Test
-        run: dotnet test --no-build --verbosity normal
+        run: dotnet test --no-build --verbosity normal --blame-hang-timeout 3m --blame-hang-dump-type none

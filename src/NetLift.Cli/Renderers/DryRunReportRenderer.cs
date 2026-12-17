@@ -125,13 +125,14 @@ public sealed class DryRunReportRenderer
         AnsiConsole.WriteLine();
 
         // Render file header with color coding based on change type
-        var (header, color) = diff.ChangeType switch
+        var path = Markup.Escape(diff.FilePath);
+        var header = diff.ChangeType switch
         {
-            ChangeType.Create => ($"[green]+++ {diff.FilePath}[/]", "green"),
-            ChangeType.Delete => ($"[red]--- {diff.FilePath}[/]", "red"),
-            ChangeType.Modify => ($"[yellow]~~~ {diff.FilePath}[/]", "yellow"),
-            ChangeType.Backup => ($"[blue]>>> {diff.FilePath}.bak[/]", "blue"),
-            _ => (diff.FilePath, "white")
+            ChangeType.Create => $"[green]+++ {path}[/]",
+            ChangeType.Delete => $"[red]--- {path}[/]",
+            ChangeType.Modify => $"[yellow]~~~ {path}[/]",
+            ChangeType.Backup => $"[blue]>>> {path}[/]",
+            _ => path
         };
 
         AnsiConsole.MarkupLine(header);
@@ -139,7 +140,7 @@ public sealed class DryRunReportRenderer
         // Show preview if no hunks
         if (diff.Hunks.Count == 0 && !string.IsNullOrEmpty(diff.Preview))
         {
-            AnsiConsole.MarkupLine($"[dim]    {diff.Preview}[/]");
+            AnsiConsole.MarkupLineInterpolated($"[dim]    {diff.Preview}[/]");
             return;
         }
 
