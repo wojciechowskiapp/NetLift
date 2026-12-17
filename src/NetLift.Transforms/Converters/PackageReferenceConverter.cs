@@ -100,6 +100,18 @@ public class PackageReferenceConverter : IPackageReferenceConverter
 
     private void ProcessPackage(PackageReference package, string targetFramework, PackageConversionResult result)
     {
+        // These packages pull .NET Framework assemblies (including EF6) back into ASP.NET Core.
+        if (MigrationTargets.IsSupported(targetFramework) &&
+            (package.Id.Equals("Owin", StringComparison.OrdinalIgnoreCase) ||
+             package.Id.Equals("Microsoft.Owin", StringComparison.OrdinalIgnoreCase) ||
+             package.Id.StartsWith("Microsoft.Owin.", StringComparison.OrdinalIgnoreCase) ||
+             package.Id.StartsWith("Microsoft.AspNet.Identity.", StringComparison.OrdinalIgnoreCase)))
+        {
+            result.RemovedPackages.Add(package);
+            result.ManualReviewRequired.Add(package);
+            return;
+        }
+
         // Check if package is obsolete (should be removed)
         if (IsObsoletePackage(package.Id, out var obsoleteReason))
         {
@@ -191,10 +203,7 @@ public class PackageReferenceConverter : IPackageReferenceConverter
         }
 
         // Check if it's a .NET Core/5+ target (not .NET Framework)
-        var isModernDotNet = targetFramework.StartsWith("net5", StringComparison.OrdinalIgnoreCase) ||
-                            targetFramework.StartsWith("net6", StringComparison.OrdinalIgnoreCase) ||
-                            targetFramework.StartsWith("net7", StringComparison.OrdinalIgnoreCase) ||
-                            targetFramework.StartsWith("net8", StringComparison.OrdinalIgnoreCase) ||
+        var isModernDotNet = (Version.TryParse(targetFramework.AsSpan(3), out var version) && version.Major >= 5) ||
                             targetFramework.StartsWith("netcoreapp", StringComparison.OrdinalIgnoreCase) ||
                             targetFramework.StartsWith("netstandard", StringComparison.OrdinalIgnoreCase);
 

@@ -13,6 +13,9 @@ public interface IViewImportsGenerator
     /// <returns>A formatted _ViewImports.cshtml file content.</returns>
     string Generate(string? rootNamespace = null);
 
+    /// <summary>Generates imports for an existing project, avoiding missing model folders.</summary>
+    string Generate(string? rootNamespace, string projectDirectory) => Generate(rootNamespace);
+
     /// <summary>
     /// Generates a _ViewImports.cshtml file content for a specific area.
     /// </summary>

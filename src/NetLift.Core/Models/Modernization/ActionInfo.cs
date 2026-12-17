@@ -46,6 +46,11 @@ public sealed record ActionInfo
     public bool IsQuery { get; init; }
 
     /// <summary>
+    /// Gets findings to review before generating a handler for this action.
+    /// </summary>
+    public IReadOnlyList<ModernizationDiagnostic> Diagnostics { get; init; } = [];
+
+    /// <summary>
     /// Gets the list of filter attributes applied to this action.
     /// </summary>
     public IReadOnlyList<string> Filters { get; init; } = [];

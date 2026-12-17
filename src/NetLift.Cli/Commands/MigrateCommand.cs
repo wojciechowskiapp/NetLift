@@ -1,6 +1,7 @@
 using System.Xml.Linq;
 using NetLift.Core.Interfaces;
 using NetLift.Core.Models;
+using NetLift.Transforms;
 using NetLift.Cli.Renderers;
 using Spectre.Console;
 using Spectre.Console.Cli;
@@ -68,9 +69,9 @@ public sealed class MigrateCommand : AsyncCommand<MigrateCommand.Settings>
         /// Target framework version.
         /// </summary>
         [CommandOption("-t|--target")]
-        [Description("Target framework (e.g., net8.0, net9.0)")]
-        [DefaultValue("net8.0")]
-        public string TargetFramework { get; set; } = "net8.0";
+        [Description(MigrationTargets.Description)]
+        [DefaultValue(MigrationTargets.Default)]
+        public string TargetFramework { get; set; } = MigrationTargets.Default;
 
         /// <summary>
         /// Skip backup creation.
@@ -120,6 +121,19 @@ public sealed class MigrateCommand : AsyncCommand<MigrateCommand.Settings>
     /// <returns>Exit code (0 for success).</returns>
     public override async Task<int> ExecuteAsync(CommandContext context, Settings settings)
     {
+        if (settings.DryRunOutput != null && !settings.DryRun)
+        {
+            Console.Error.WriteLine("--dry-run-output requires --dry-run.");
+            return 1;
+        }
+
+        settings.TargetFramework = settings.TargetFramework.Trim().ToLowerInvariant();
+        if (!MigrationTargets.IsSupported(settings.TargetFramework))
+        {
+            Console.Error.WriteLine(MigrationTargets.UnsupportedMessage(settings.TargetFramework));
+            return 1;
+        }
+
         try
         {
             // Validate solution file
@@ -143,7 +157,7 @@ public sealed class MigrateCommand : AsyncCommand<MigrateCommand.Settings>
             AnsiConsole.Write(rule);
             AnsiConsole.WriteLine();
 
-            AnsiConsole.MarkupLine($"[cyan]Solution:[/] {settings.SolutionPath}");
+            AnsiConsole.MarkupLineInterpolated($"[cyan]Solution:[/] {settings.SolutionPath}");
             AnsiConsole.MarkupLine($"[cyan]Target Framework:[/] {settings.TargetFramework}");
             AnsiConsole.MarkupLine($"[cyan]Backup:[/] {(settings.NoBackup ? "[red]Disabled[/]" : "[green]Enabled[/]")}");
 
@@ -177,10 +191,36 @@ public sealed class MigrateCommand : AsyncCommand<MigrateCommand.Settings>
                     var solution = await _solutionParser.ParseAsync(settings.SolutionPath);
                     parseTask.Value = 100;
 
-                    var projectsToMigrate = solution.Projects
-                        .Where(p => p.DetectedType != ProjectType.SolutionFolder)
-                        .Where(p => File.Exists(p.AbsolutePath))
-                        .ToList();
+                    // Reject unsupported inputs before modifying a valid sibling project.
+                    var projectsToMigrate = new List<(SolutionProject Project, ProjectInfo Info)>();
+                    foreach (var project in solution.Projects.Where(p => p.DetectedType != ProjectType.SolutionFolder))
+                    {
+                        try
+                        {
+                            if (!File.Exists(project.AbsolutePath))
+                                throw new FileNotFoundException("Project file not found.");
+                            if (!project.AbsolutePath.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
+                                throw new InvalidDataException("Migration supports legacy C# projects only.");
+
+                            var info = await _projectParser.AnalyzeAsync(project.AbsolutePath);
+                            if (info.Format != ProjectFormat.OldStyle)
+                                throw new InvalidDataException("Project is already SDK-style.");
+
+                            projectsToMigrate.Add((project, info));
+                        }
+                        catch (Exception ex)
+                        {
+                            migrationResults.Add(new ProjectMigrationResult
+                            {
+                                ProjectName = project.Name,
+                                ProjectPath = project.AbsolutePath,
+                                ErrorMessage = $"{project.RelativePath}: {ex.Message}"
+                            });
+                        }
+                    }
+
+                    if (migrationResults.Count > 0 || projectsToMigrate.Count == 0)
+                        return;
 
                     if (settings.Verbose)
                     {
@@ -190,9 +230,9 @@ public sealed class MigrateCommand : AsyncCommand<MigrateCommand.Settings>
                     // Step 2: Migrate each project
                     var migrateTask = ctx.AddTask($"[cyan]Migrating {projectsToMigrate.Count} projects[/]", maxValue: projectsToMigrate.Count);
 
-                    foreach (var projectRef in projectsToMigrate)
+                    foreach (var (projectRef, projectInfo) in projectsToMigrate)
                     {
-                        migrateTask.Description = $"[cyan]Migrating {projectRef.Name}[/]";
+                        migrateTask.Description = $"[cyan]Migrating {Markup.Escape(projectRef.Name)}[/]";
 
                         // Interactive mode: prompt user
                         if (settings.Interactive && _interactiveService != null)
@@ -225,7 +265,7 @@ public sealed class MigrateCommand : AsyncCommand<MigrateCommand.Settings>
 
                             if (choice == InteractiveChoice.Preview)
                             {
-                                await ShowPreviewAsync(projectRef, settings);
+                                ShowPreview(projectRef, projectInfo, settings);
                                 // Re-prompt after preview
                                 var retryChoice = await _interactiveService.PromptChoiceAsync(
                                     $"Migrate project: {projectRef.Name} (Type: {projectRef.DetectedType})",
@@ -254,7 +294,7 @@ public sealed class MigrateCommand : AsyncCommand<MigrateCommand.Settings>
                             }
                         }
 
-                        var result = await MigrateProjectAsync(projectRef, settings);
+                        var result = await MigrateProjectAsync(projectRef, projectInfo, settings);
                         migrationResults.Add(result);
 
                         migrateTask.Increment(1);
@@ -263,9 +303,18 @@ public sealed class MigrateCommand : AsyncCommand<MigrateCommand.Settings>
                     migrateTask.StopTask();
                 });
 
+            if (migrationResults.Count == 0)
+            {
+                Console.Error.WriteLine("No projects were processed. Check the project paths in the solution.");
+                return 1;
+            }
+
             // If dry-run, display dry-run report
             if (settings.DryRun)
             {
+                foreach (var result in migrationResults.Where(r => !r.Success))
+                    _dryRunService.RecordError($"{result.ProjectName}: {result.ErrorMessage ?? "Migration failed."}");
+
                 var dryRunReport = _dryRunService.GetReport();
                 var renderer = new DryRunReportRenderer();
                 renderer.Render(dryRunReport);
@@ -275,7 +324,7 @@ public sealed class MigrateCommand : AsyncCommand<MigrateCommand.Settings>
                 {
                     await renderer.WriteToFileAsync(dryRunReport, settings.DryRunOutput);
                     AnsiConsole.WriteLine();
-                    AnsiConsole.MarkupLine($"[green]Dry-run report saved to:[/] {settings.DryRunOutput}");
+                    AnsiConsole.MarkupLineInterpolated($"[green]Dry-run report saved to:[/] {settings.DryRunOutput}");
                 }
 
                 return dryRunReport.WouldSucceed ? 0 : 1;
@@ -317,7 +366,7 @@ public sealed class MigrateCommand : AsyncCommand<MigrateCommand.Settings>
         }
     }
 
-    private async Task<ProjectMigrationResult> MigrateProjectAsync(SolutionProject projectRef, Settings settings)
+    private async Task<ProjectMigrationResult> MigrateProjectAsync(SolutionProject projectRef, ProjectInfo projectInfo, Settings settings)
     {
         var result = new ProjectMigrationResult
         {
@@ -327,17 +376,6 @@ public sealed class MigrateCommand : AsyncCommand<MigrateCommand.Settings>
 
         try
         {
-            // Check if project can be parsed
-            if (!_projectParser.CanParse(projectRef.AbsolutePath))
-            {
-                result.Success = false;
-                result.ErrorMessage = "Project is already in SDK-style format or cannot be parsed";
-                return result;
-            }
-
-            // Analyze the project
-            var projectInfo = await _projectParser.AnalyzeAsync(projectRef.AbsolutePath);
-
             // Parse packages.config if exists
             var projectDir = Path.GetDirectoryName(projectRef.AbsolutePath);
             var packagesConfigPath = !string.IsNullOrEmpty(projectDir)
@@ -377,6 +415,14 @@ public sealed class MigrateCommand : AsyncCommand<MigrateCommand.Settings>
                 var packagesConfig = new PackagesConfig { Packages = packagesFromConfig };
                 var conversionResult = _packageReferenceConverter.Convert(packagesConfig, settings.TargetFramework);
                 AddPackageReferencesToProject(sdkProject, conversionResult);
+
+                if (conversionResult.ManualReviewRequired.Count > 0)
+                {
+                    var ids = string.Join(", ", conversionResult.ManualReviewRequired.Select(p => p.Id));
+                    var message = $"Port authentication and middleware manually. Legacy packages excluded: {ids}";
+                    result.ManualTasks.Add(message);
+                    result.Warnings.Add(message);
+                }
 
                 // Add warnings from conversion
                 foreach (var warning in conversionResult.Warnings)
@@ -516,22 +562,18 @@ public sealed class MigrateCommand : AsyncCommand<MigrateCommand.Settings>
             result.BackupCreated = !settings.NoBackup && !settings.DryRun;
             result.FilesTransformed = migrationResult.FilesTransformed;
             result.OverallConfidence = migrationResult.OverallConfidence;
-            result.ManualTasks = migrationResult.ManualTasks.ToList();
+            result.ManualTasks.AddRange(migrationResult.ManualTasks);
 
-            if (settings.Verbose)
+            if (settings.Verbose && result.Success)
             {
-                AnsiConsole.MarkupLine($"[dim]Successfully migrated {projectRef.Name}[/]");
+                var action = settings.DryRun ? "Planned migration for" : "Successfully migrated";
+                AnsiConsole.MarkupLineInterpolated($"[dim]{action} {projectRef.Name}[/]");
             }
         }
         catch (Exception ex)
         {
             result.Success = false;
             result.ErrorMessage = ex.Message;
-
-            if (settings.DryRun)
-            {
-                _dryRunService.RecordError($"{projectRef.Name}: {ex.Message}");
-            }
 
             if (settings.Verbose)
             {
@@ -649,7 +691,7 @@ public sealed class MigrateCommand : AsyncCommand<MigrateCommand.Settings>
                 : "[dim]N/A[/]";
 
             table.AddRow(
-                result.ProjectName,
+                Markup.Escape(result.ProjectName),
                 status,
                 filesTransformed,
                 confidenceDisplay,
@@ -668,7 +710,7 @@ public sealed class MigrateCommand : AsyncCommand<MigrateCommand.Settings>
 
             foreach (var result in projectsWithTasks)
             {
-                AnsiConsole.MarkupLine($"[bold]{result.ProjectName}:[/]");
+                AnsiConsole.MarkupLineInterpolated($"[bold]{result.ProjectName}:[/]");
                 foreach (var task in result.ManualTasks)
                 {
                     AnsiConsole.MarkupLine($"  [magenta]•[/] {Markup.Escape(task)}");
@@ -684,7 +726,7 @@ public sealed class MigrateCommand : AsyncCommand<MigrateCommand.Settings>
 
             foreach (var result in results.Where(r => r.Warnings.Count > 0))
             {
-                AnsiConsole.MarkupLine($"[bold]{result.ProjectName}:[/]");
+                AnsiConsole.MarkupLineInterpolated($"[bold]{result.ProjectName}:[/]");
                 foreach (var warning in result.Warnings)
                 {
                     AnsiConsole.MarkupLine($"  [yellow]•[/] {Markup.Escape(warning)}");
@@ -701,7 +743,7 @@ public sealed class MigrateCommand : AsyncCommand<MigrateCommand.Settings>
 
             foreach (var result in failedProjects)
             {
-                AnsiConsole.MarkupLine($"[bold]{result.ProjectName}:[/]");
+                AnsiConsole.MarkupLineInterpolated($"[bold]{result.ProjectName}:[/]");
                 AnsiConsole.MarkupLine($"  [red]•[/] {Markup.Escape(result.ErrorMessage ?? "Unknown error")}");
             }
         }
@@ -733,22 +775,13 @@ public sealed class MigrateCommand : AsyncCommand<MigrateCommand.Settings>
         return changedFiles;
     }
 
-    private async Task ShowPreviewAsync(SolutionProject projectRef, Settings settings)
+    private void ShowPreview(SolutionProject projectRef, ProjectInfo projectInfo, Settings settings)
     {
         try
         {
             AnsiConsole.WriteLine();
-            AnsiConsole.Write(new Rule($"[purple]Preview: {projectRef.Name}[/]") { Justification = Justify.Left });
+            AnsiConsole.Write(new Rule($"[purple]Preview: {Markup.Escape(projectRef.Name)}[/]") { Justification = Justify.Left });
             AnsiConsole.WriteLine();
-
-            // Parse the project
-            if (!_projectParser.CanParse(projectRef.AbsolutePath))
-            {
-                AnsiConsole.MarkupLine("[yellow]Project is already in SDK-style format or cannot be parsed[/]");
-                return;
-            }
-
-            var projectInfo = await _projectParser.AnalyzeAsync(projectRef.AbsolutePath);
 
             // Show project info
             var infoTable = new Table()

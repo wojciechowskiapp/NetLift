@@ -376,7 +376,7 @@ public class PackageMappingServiceTests
 
         // Assert
         result.Should().NotBeNull();
-        result.RecommendedVersion.Should().Be("8.0.0");
+        result.RecommendedVersion.Should().Be("8.0.34");
     }
 
     [Fact]
@@ -392,7 +392,7 @@ public class PackageMappingServiceTests
 
         // Assert
         result.Should().NotBeNull();
-        result.RecommendedVersion.Should().Be("6.0.33");
+        result.RecommendedVersion.Should().Be("6.0.36");
     }
 
     [Theory]

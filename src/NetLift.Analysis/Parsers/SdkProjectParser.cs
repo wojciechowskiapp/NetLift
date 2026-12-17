@@ -81,7 +81,7 @@ public class SdkProjectParser : IProjectParser
         ExtractPackageReferences(doc, projectInfo);
 
         // SDK-style projects use implicit file globbing - enumerate from filesystem
-        await EnumerateCompileItemsFromFilesystemAsync(projectPath, doc, projectInfo, cancellationToken);
+        await EnumerateCompileItemsFromFilesystemAsync(projectInfo.FilePath, doc, projectInfo, cancellationToken);
 
         // Extract content items
         ExtractContentItems(doc, projectInfo);

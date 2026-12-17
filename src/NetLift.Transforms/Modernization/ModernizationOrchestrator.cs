@@ -79,6 +79,8 @@ public class ModernizationOrchestrator : IModernizationOrchestrator
         {
             foreach (var action in controller.Actions)
             {
+                diagnostics.AddRange(action.Diagnostics);
+
                 // Skip trivial actions that don't need CQRS handlers
                 if (action.IsTrivial)
                 {
@@ -140,6 +142,20 @@ public class ModernizationOrchestrator : IModernizationOrchestrator
         var generatedFiles = new List<GeneratedFileInfo>();
         var diagnostics = new List<ModernizationDiagnostic>();
         var appliedPatterns = new Dictionary<ModernizationPattern, int>();
+        var previewOnly = options.DryRun || options.AnalyzeOnly;
+
+        // Keep the full generation and transformation plan in previews, without touching disk.
+        async Task WriteOutputAsync(string filePath, string content)
+        {
+            if (previewOnly)
+                return;
+
+            var directory = Path.GetDirectoryName(filePath);
+            if (!string.IsNullOrEmpty(directory))
+                Directory.CreateDirectory(directory);
+
+            await File.WriteAllTextAsync(filePath, content, cancellationToken);
+        }
 
         try
         {
@@ -206,7 +222,7 @@ public class ModernizationOrchestrator : IModernizationOrchestrator
                             "Commands",
                             $"{commandInfo.Name}.cs");
 
-                        await WriteGeneratedFileAsync(commandFilePath, commandCode, cancellationToken);
+                        await WriteOutputAsync(commandFilePath, commandCode);
 
                         generatedFiles.Add(new GeneratedFileInfo
                         {
@@ -231,7 +247,7 @@ public class ModernizationOrchestrator : IModernizationOrchestrator
                                     "Commands",
                                     $"{validatorName}.cs");
 
-                                await WriteGeneratedFileAsync(validatorFilePath, validatorCode, cancellationToken);
+                                await WriteOutputAsync(validatorFilePath, validatorCode);
 
                                 generatedFiles.Add(new GeneratedFileInfo
                                 {
@@ -264,7 +280,7 @@ public class ModernizationOrchestrator : IModernizationOrchestrator
                             "Queries",
                             $"{queryInfo.Name}.cs");
 
-                        await WriteGeneratedFileAsync(queryFilePath, queryCode, cancellationToken);
+                        await WriteOutputAsync(queryFilePath, queryCode);
 
                         generatedFiles.Add(new GeneratedFileInfo
                         {
@@ -289,7 +305,7 @@ public class ModernizationOrchestrator : IModernizationOrchestrator
                                     "Queries",
                                     $"{validatorName}.cs");
 
-                                await WriteGeneratedFileAsync(validatorFilePath, validatorCode, cancellationToken);
+                                await WriteOutputAsync(validatorFilePath, validatorCode);
 
                                 generatedFiles.Add(new GeneratedFileInfo
                                 {
@@ -322,7 +338,7 @@ public class ModernizationOrchestrator : IModernizationOrchestrator
                     "Common",
                     "Result.cs");
 
-                await WriteGeneratedFileAsync(resultFilePath, resultCode, cancellationToken);
+                await WriteOutputAsync(resultFilePath, resultCode);
 
                 generatedFiles.Add(new GeneratedFileInfo
                 {
@@ -340,7 +356,7 @@ public class ModernizationOrchestrator : IModernizationOrchestrator
                     "Common",
                     "MediatorInterfaces.cs");
 
-                await WriteGeneratedFileAsync(mediatorInterfacesFilePath, mediatorInterfacesCode, cancellationToken);
+                await WriteOutputAsync(mediatorInterfacesFilePath, mediatorInterfacesCode);
 
                 generatedFiles.Add(new GeneratedFileInfo
                 {
@@ -359,7 +375,7 @@ public class ModernizationOrchestrator : IModernizationOrchestrator
                     "Interfaces",
                     "IMediator.cs");
 
-                await WriteGeneratedFileAsync(mediatorInterfaceFilePath, mediatorInterfaceCode, cancellationToken);
+                await WriteOutputAsync(mediatorInterfaceFilePath, mediatorInterfaceCode);
 
                 generatedFiles.Add(new GeneratedFileInfo
                 {
@@ -376,7 +392,7 @@ public class ModernizationOrchestrator : IModernizationOrchestrator
                     "Infrastructure",
                     "Mediator.cs");
 
-                await WriteGeneratedFileAsync(mediatorImplementationFilePath, mediatorImplementationCode, cancellationToken);
+                await WriteOutputAsync(mediatorImplementationFilePath, mediatorImplementationCode);
 
                 generatedFiles.Add(new GeneratedFileInfo
                 {
@@ -402,7 +418,7 @@ public class ModernizationOrchestrator : IModernizationOrchestrator
                         "Interfaces",
                         "IApplicationDbContext.cs");
 
-                    await WriteGeneratedFileAsync(dbContextFilePath, dbContextCode, cancellationToken);
+                    await WriteOutputAsync(dbContextFilePath, dbContextCode);
 
                     generatedFiles.Add(new GeneratedFileInfo
                     {
@@ -485,7 +501,7 @@ public class ModernizationOrchestrator : IModernizationOrchestrator
                         transformResult.TransformedSource != controllerSource)
                     {
                         // Write transformed controller back to file
-                        await File.WriteAllTextAsync(controller.FilePath, transformResult.TransformedSource, cancellationToken);
+                        await WriteOutputAsync(controller.FilePath, transformResult.TransformedSource);
 
                         modifiedFiles.Add(new ModifiedFileInfo
                         {
@@ -531,7 +547,7 @@ public class ModernizationOrchestrator : IModernizationOrchestrator
             stopwatch.Stop();
 
             // Format generated code
-            if (!string.IsNullOrEmpty(outputDirectory))
+            if (!previewOnly && !string.IsNullOrEmpty(outputDirectory))
             {
                 await RunDotnetFormatAsync(outputDirectory);
             }
@@ -566,19 +582,6 @@ public class ModernizationOrchestrator : IModernizationOrchestrator
                 Diagnostics = diagnostics
             };
         }
-    }
-
-    private static async Task WriteGeneratedFileAsync(string filePath, string content, CancellationToken cancellationToken)
-    {
-        // Ensure directory exists
-        var directory = Path.GetDirectoryName(filePath);
-        if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
-        {
-            Directory.CreateDirectory(directory);
-        }
-
-        // Write file
-        await File.WriteAllTextAsync(filePath, content, cancellationToken);
     }
 
     private static async Task RunDotnetFormatAsync(string directory)

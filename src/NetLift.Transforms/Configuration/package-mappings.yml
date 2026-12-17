@@ -142,9 +142,13 @@ ef_migrations:
   - old_package: EntityFramework
     action: replace
     new_package: Microsoft.EntityFrameworkCore
-    version_mapping:
-      net6.0: "6.0.33"
-      net8.0: "8.0.0"
+    version_mapping: &ef_core_versions
+      net6.0: "6.0.36"
+      net7.0: "7.0.20"
+      net8.0: "8.0.34"
+      net9.0: "9.0.23"
+      net10.0: "10.0.16"
+      net11.0: "11.0.1"
     reason: "Entity Framework 6 is legacy. Migrate to EF Core for modern .NET."
     requires_code_changes: true
     migration_guide: "https://docs.microsoft.com/ef/core/porting/"
@@ -156,21 +160,15 @@ ef_migrations:
   - old_package: EntityFramework.SqlServer
     action: replace
     new_package: Microsoft.EntityFrameworkCore.SqlServer
-    version_mapping:
-      net6.0: "6.0.33"
-      net8.0: "8.0.0"
+    version_mapping: *ef_core_versions
 
   - old_package: Microsoft.EntityFrameworkCore.Tools
     action: keep
-    version_mapping:
-      net6.0: "6.0.33"
-      net8.0: "8.0.0"
+    version_mapping: *ef_core_versions
 
   - old_package: Microsoft.EntityFrameworkCore.Design
     action: keep
-    version_mapping:
-      net6.0: "6.0.33"
-      net8.0: "8.0.0"
+    version_mapping: *ef_core_versions
 
 # Testing framework migrations
 testing_migrations:
@@ -372,14 +370,17 @@ analyzers:
 
 # Framework-specific package removals
 framework_packages:
-  net8.0:
-    # These are built into .NET 8
+  net8.0: &modern_framework_packages
     - System.Net.Http
     - System.ComponentModel.Annotations
     - System.ValueTuple
     - System.Memory
     - System.Buffers
     - System.Numerics.Vectors
+
+  net9.0: *modern_framework_packages
+  net10.0: *modern_framework_packages
+  net11.0: *modern_framework_packages
 
   net6.0:
     # These are built into .NET 6

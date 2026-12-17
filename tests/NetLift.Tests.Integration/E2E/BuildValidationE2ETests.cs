@@ -145,11 +145,13 @@ public class BuildValidationE2ETests : E2ETestBase
         // Arrange
         var projectPath = Path.Combine(WorkingDirectory, "multitarget.csproj");
 
-        // Create multi-target project
-        await File.WriteAllTextAsync(projectPath, """
+        // Use two targets supported by the SDK that built this test.
+        var secondTarget = Environment.Version.Major >= 11 ? "net11.0" : "netstandard2.1";
+        await File.WriteAllTextAsync(projectPath, $$"""
             <Project Sdk="Microsoft.NET.Sdk">
               <PropertyGroup>
-                <TargetFrameworks>net8.0;net9.0</TargetFrameworks>
+                <TargetFrameworks>net8.0;{{secondTarget}}</TargetFrameworks>
+                <LangVersion>latest</LangVersion>
                 <Nullable>enable</Nullable>
               </PropertyGroup>
             </Project>
@@ -178,6 +180,6 @@ public class BuildValidationE2ETests : E2ETestBase
 
         // Assert
         result.Success.Should().BeTrue();
-        result.RawOutput.Should().Contain("net8.0");
+        result.RawOutput.Should().Contain("net8.0").And.Contain(secondTarget);
     }
 }

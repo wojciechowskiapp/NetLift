@@ -309,7 +309,48 @@ public class ModernizeE2ETests : IClassFixture<ModernizeE2EFixture>
     #region Tests requiring separate execution (different options or setup)
 
     [Fact]
-    public async Task ModernizeAsync_WithDryRun_DoesNotModifyOriginalFiles()
+    public async Task AnalyzeAsync_AddToCart_WarnsAboutPossibleWriteAndKeepsQueryCandidate()
+    {
+        var directory = Directory.CreateTempSubdirectory("netlift-query-review-");
+        try
+        {
+            var path = Path.Combine(directory.FullName, "ShoppingCartController.cs");
+            await File.WriteAllTextAsync(path, """
+                public class ShoppingCartController : Controller
+                {
+                    public ActionResult AddToCart(Album album)
+                    {
+                        cart.AddToCart(album);
+                        return RedirectToAction("Index");
+                    }
+                }
+                """);
+            var project = new ProjectInfo
+            {
+                FilePath = Path.Combine(directory.FullName, "Store.csproj"),
+                CompileItems = [new CompileItem { Include = path }]
+            };
+
+            var analysis = await CreateModernizationOrchestrator().AnalyzeAsync(
+                project, new ModernizationOptions { AnalyzeOnly = true });
+
+            analysis.PotentialCommands.Should().BeEmpty();
+            analysis.PotentialQueries.Should().ContainSingle().Which.Source.ActionName.Should().Be("AddToCart");
+            var warning = analysis.Diagnostics.Should().ContainSingle(d => d.Code == "MOD012").Which;
+            warning.Message.Should().Contain("GET ShoppingCartController.AddToCart").And.Contain("AddToCart()");
+            warning.FilePath.Should().Be(path);
+            warning.Line.Should().Be(5);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ModernizeAsync_WithDryRun_PlansChangesWithoutWritingFiles(bool customOutput)
     {
         // This test needs its own setup with DryRun = true
         var workingDir = Path.Combine(Path.GetTempPath(), $"netlift-dryrun-{Guid.NewGuid():N}");
@@ -320,19 +361,26 @@ public class ModernizeE2ETests : IClassFixture<ModernizeE2EFixture>
             var projectInfo = await CreateTestProjectAsync(workingDir);
             var originalControllerPath = Path.Combine(workingDir, "Controllers", "ProductsController.cs");
             var originalContent = await File.ReadAllTextAsync(originalControllerPath);
+            var originalEntries = Directory.GetFileSystemEntries(workingDir, "*", SearchOption.AllDirectories);
 
             var orchestrator = CreateModernizationOrchestrator();
             var options = new ModernizationOptions
             {
                 Patterns = new HashSet<ModernizationPattern> { ModernizationPattern.Cqrs },
+                OutputPath = customOutput ? Path.Combine(workingDir, "preview") : null,
                 DryRun = true
             };
 
             var result = await orchestrator.ModernizeAsync(projectInfo, options);
 
-            result.Should().NotBeNull();
+            result.Success.Should().BeTrue();
             result.GeneratedFiles.Should().NotBeEmpty("dry-run should still analyze and plan file generation");
+            result.ModifiedFiles.Should().ContainSingle(f => f.FilePath == originalControllerPath);
             result.Diagnostics.Should().NotBeEmpty("dry-run should provide diagnostics");
+
+            (await File.ReadAllTextAsync(originalControllerPath)).Should().Be(originalContent);
+            Directory.GetFileSystemEntries(workingDir, "*", SearchOption.AllDirectories)
+                .Should().BeEquivalentTo(originalEntries, "a preview must not create files or directories");
         }
         finally
         {

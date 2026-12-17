@@ -9,14 +9,22 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      matrix:
+        sdk: ['8.0.x', '11.0.x']
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        id: dotnet
+        uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: '8.0.x'
+          dotnet-version: ${{ matrix.sdk }}
+
+      - name: Select SDK for this job
+        run: dotnet new globaljson --sdk-version "${{ steps.dotnet.outputs.dotnet-version }}"
 
       - name: Restore
         run: dotnet restore
@@ -25,4 +33,4 @@ jobs:
         run: dotnet build --no-restore
 
       - name: Test
-        run: dotnet test --no-build --verbosity normal
+        run: dotnet test --no-build --verbosity normal --blame-hang-timeout 3m --blame-hang-dump-type none

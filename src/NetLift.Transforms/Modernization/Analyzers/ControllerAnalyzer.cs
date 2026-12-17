@@ -42,6 +42,10 @@ public sealed class ControllerAnalyzer : IControllerAnalyzer
         "Modify", "ModifyAsync"
     };
 
+    // A word in a helper name is a reason to review a query, not proof of a write.
+    private static readonly string[] PossibleWriteVerbs =
+        ["Add", "Create", "Delete", "Insert", "Modify", "Put", "Remove", "Save", "Update"];
+
     private static readonly HashSet<string> ActionResultTypes = new(StringComparer.Ordinal)
     {
         "ActionResult", "IActionResult",
@@ -62,7 +66,7 @@ public sealed class ControllerAnalyzer : IControllerAnalyzer
             return null;
         }
 
-        var tree = CSharpSyntaxTree.ParseText(sourceCode, cancellationToken: cancellationToken);
+        var tree = CSharpSyntaxTree.ParseText(sourceCode, path: filePath, cancellationToken: cancellationToken);
         var root = await tree.GetRootAsync(cancellationToken);
 
         // Find controller class
@@ -312,7 +316,7 @@ public sealed class ControllerAnalyzer : IControllerAnalyzer
 
             foreach (var method in group)
             {
-                var actionInfo = ExtractActionInfo(method);
+                var actionInfo = ExtractActionInfo(method, classDecl.Identifier.Text);
                 // Add overload flag to action info
                 actionInfo = actionInfo with { HasOverload = hasOverload };
                 actions.Add(actionInfo);
@@ -468,7 +472,7 @@ public sealed class ControllerAnalyzer : IControllerAnalyzer
     /// <summary>
     /// Extracts detailed information about an action method.
     /// </summary>
-    private ActionInfo ExtractActionInfo(MethodDeclarationSyntax method)
+    private ActionInfo ExtractActionInfo(MethodDeclarationSyntax method, string controllerName)
     {
         var name = method.Identifier.Text;
         var httpMethods = ExtractHttpMethods(method);
@@ -500,10 +504,54 @@ public sealed class ControllerAnalyzer : IControllerAnalyzer
             IsAsync = isAsync,
             IsCommand = isCommand,
             IsQuery = isQuery,
+            Diagnostics = isQuery ? ReviewQueryCalls(method, controllerName, httpMethods).ToList() : [],
             Filters = filters,
             Confidence = confidence,
             IsTrivial = isTrivial
         };
+    }
+
+    private IEnumerable<ModernizationDiagnostic> ReviewQueryCalls(
+        MethodDeclarationSyntax method, string controllerName, IReadOnlyList<string> httpMethods)
+    {
+        if (method.Body == null)
+            yield break;
+
+        // Inspect calls whose result is discarded, excluding nested functions and callbacks.
+        var statements = method.Body.DescendantNodes(node =>
+                node is not AnonymousFunctionExpressionSyntax and not LocalFunctionStatementSyntax)
+            .OfType<ExpressionStatementSyntax>();
+        foreach (var statement in statements)
+        {
+            var invocation = statement.Expression switch
+            {
+                InvocationExpressionSyntax direct => direct,
+                AwaitExpressionSyntax { Expression: InvocationExpressionSyntax awaited } => awaited,
+                ConditionalAccessExpressionSyntax { WhenNotNull: InvocationExpressionSyntax conditional } => conditional,
+                _ => null
+            };
+            if (invocation == null)
+                continue;
+
+            var name = invocation.Expression is MemberBindingExpressionSyntax binding
+                ? binding.Name.Identifier.ValueText
+                : ExtractInvocationMethodName(invocation);
+            if (name == null || !PossibleWriteVerbs.Any(verb =>
+                    name.StartsWith(verb, StringComparison.Ordinal) &&
+                    (name.Length == verb.Length || char.IsUpper(name[verb.Length]))))
+                continue;
+
+            var location = invocation.GetLocation().GetLineSpan();
+            yield return new ModernizationDiagnostic
+            {
+                Code = "MOD012",
+                Severity = Core.Models.Modernization.DiagnosticSeverity.Warning,
+                FilePath = location.Path,
+                Line = location.StartLinePosition.Line + 1,
+                Message = $"{string.Join("/", httpMethods)} {controllerName}.{method.Identifier.Text} calls {name}(). " +
+                          "Check for writes before treating this action as a query."
+            };
+        }
     }
 
     /// <summary>

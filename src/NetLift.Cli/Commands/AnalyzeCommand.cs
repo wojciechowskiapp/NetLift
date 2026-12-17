@@ -2,6 +2,7 @@ using System.Text.Json;
 using NetLift.Analysis.Interfaces;
 using NetLift.Core.Interfaces;
 using NetLift.Core.Models;
+using NetLift.Transforms;
 using Spectre.Console;
 using Spectre.Console.Cli;
 using System.ComponentModel;
@@ -65,9 +66,9 @@ public sealed class AnalyzeCommand : AsyncCommand<AnalyzeCommand.Settings>
         /// Target framework for migration.
         /// </summary>
         [CommandOption("-t|--target")]
-        [Description("Target framework")]
-        [DefaultValue("net8.0")]
-        public string TargetFramework { get; set; } = "net8.0";
+        [Description(MigrationTargets.Description)]
+        [DefaultValue(MigrationTargets.Default)]
+        public string TargetFramework { get; set; } = MigrationTargets.Default;
 
         /// <summary>
         /// Enable verbose output.
@@ -81,7 +82,7 @@ public sealed class AnalyzeCommand : AsyncCommand<AnalyzeCommand.Settings>
         /// Output JSON only without console summary.
         /// </summary>
         [CommandOption("--json")]
-        [Description("Output JSON only (no console summary)")]
+        [Description("Write the analysis report as JSON to stdout and diagnostics to stderr")]
         [DefaultValue(false)]
         public bool JsonOnly { get; set; }
 
@@ -102,181 +103,124 @@ public sealed class AnalyzeCommand : AsyncCommand<AnalyzeCommand.Settings>
     /// <returns>Exit code (0 for success).</returns>
     public override async Task<int> ExecuteAsync(CommandContext context, Settings settings)
     {
+        settings.TargetFramework = settings.TargetFramework.Trim().ToLowerInvariant();
+        if (!MigrationTargets.IsSupported(settings.TargetFramework))
+        {
+            Console.Error.WriteLine(MigrationTargets.UnsupportedMessage(settings.TargetFramework));
+            return 1;
+        }
+
         try
         {
-            // Validate solution path
             if (!File.Exists(settings.SolutionPath))
             {
-                AnsiConsole.MarkupLine("[red]Error:[/] Solution file not found");
+                Console.Error.WriteLine($"Error: Solution file not found: {settings.SolutionPath}");
                 return 1;
             }
 
             if (!_solutionParser.IsValidSolutionFile(settings.SolutionPath))
             {
-                AnsiConsole.MarkupLine("[red]Error:[/] Invalid solution file format");
+                Console.Error.WriteLine($"Error: Invalid solution file: {settings.SolutionPath}. Expected a Visual Studio .sln file.");
                 return 1;
             }
 
-            SolutionInfo solution;
-            var projectInfos = new List<ProjectInfo>();
+            var report = settings.JsonOnly
+                ? await AnalyzeAsync(settings)
+                : await AnsiConsole.Progress().StartAsync(ctx => AnalyzeAsync(settings, ctx));
 
-            // Run analysis with progress indicator
-            await AnsiConsole.Progress()
-                .StartAsync(async ctx =>
-                {
-                    var parseTask = ctx.AddTask("[cyan]Parsing solution[/]");
-                    var analyzeTask = ctx.AddTask("[cyan]Analyzing projects[/]");
-                    var graphTask = ctx.AddTask("[cyan]Building dependency graph[/]");
-                    var reportTask = ctx.AddTask("[cyan]Generating report[/]");
-
-                    // Step 1: Parse solution
-                    solution = await _solutionParser.ParseAsync(settings.SolutionPath);
-                    parseTask.Value = 100;
-
-                    if (settings.Verbose)
-                    {
-                        AnsiConsole.MarkupLine($"[dim]Found {solution.Projects.Count} projects[/]");
-                    }
-
-                    // Step 2: Analyze each project
-                    var actualProjects = solution.Projects
-                        .Where(p => p.DetectedType != ProjectType.SolutionFolder)
-                        .ToList();
-
-                    foreach (var projectRef in actualProjects)
-                    {
-                        if (!File.Exists(projectRef.AbsolutePath))
-                        {
-                            if (settings.Verbose)
-                            {
-                                AnsiConsole.MarkupLine($"[yellow]Warning:[/] Project file not found: {projectRef.AbsolutePath}");
-                            }
-                            continue;
-                        }
-
-                        if (!_projectParser.CanParse(projectRef.AbsolutePath))
-                        {
-                            if (settings.Verbose)
-                            {
-                                AnsiConsole.MarkupLine($"[yellow]Warning:[/] Cannot parse project: {projectRef.Name}");
-                            }
-                            continue;
-                        }
-
-                        var projectInfo = await _projectParser.AnalyzeAsync(projectRef.AbsolutePath);
-
-                        // Parse packages.config if exists
-                        var projectDir = Path.GetDirectoryName(projectRef.AbsolutePath);
-                        if (!string.IsNullOrEmpty(projectDir))
-                        {
-                            var packagesConfigPath = Path.Combine(projectDir, "packages.config");
-                            if (File.Exists(packagesConfigPath))
-                            {
-                                var packages = _packagesConfigParser.Parse(packagesConfigPath);
-                                projectInfo.PackageReferences.AddRange(packages);
-                            }
-                        }
-
-                        projectInfos.Add(projectInfo);
-                        analyzeTask.Increment(100.0 / actualProjects.Count);
-                    }
-
-                    // Step 3: Build dependency graph
-                    var graph = _dependencyGraphBuilder.Build(solution, projectInfos);
-                    graphTask.Value = 100;
-
-                    if (settings.Verbose && graph.CircularPaths.Any())
-                    {
-                        AnsiConsole.MarkupLine($"[yellow]Warning:[/] Found {graph.CircularPaths.Count} circular dependencies");
-                    }
-
-                    // Step 4: Generate report
-                    reportTask.Value = 100;
-                });
-
-            // Re-parse to get the solution (async lambda scope issue)
-            solution = await _solutionParser.ParseAsync(settings.SolutionPath);
-
-            // Re-analyze projects
-            projectInfos.Clear();
-            var actualProjects = solution.Projects
-                .Where(p => p.DetectedType != ProjectType.SolutionFolder)
-                .ToList();
-
-            foreach (var projectRef in actualProjects)
-            {
-                if (!File.Exists(projectRef.AbsolutePath) || !_projectParser.CanParse(projectRef.AbsolutePath))
-                {
-                    continue;
-                }
-
-                var projectInfo = await _projectParser.AnalyzeAsync(projectRef.AbsolutePath);
-
-                var projectDir = Path.GetDirectoryName(projectRef.AbsolutePath);
-                if (!string.IsNullOrEmpty(projectDir))
-                {
-                    var packagesConfigPath = Path.Combine(projectDir, "packages.config");
-                    if (File.Exists(packagesConfigPath))
-                    {
-                        var packages = _packagesConfigParser.Parse(packagesConfigPath);
-                        projectInfo.PackageReferences.AddRange(packages);
-                    }
-                }
-
-                projectInfos.Add(projectInfo);
-            }
-
-            // Build report
-            var report = _reportBuilder.BuildReport(solution, projectInfos, settings.TargetFramework);
-
-            // Save JSON report
             var outputDir = settings.OutputPath ?? Path.Combine(Path.GetDirectoryName(settings.SolutionPath) ?? ".", "netlift-report");
             Directory.CreateDirectory(outputDir);
             var jsonPath = Path.Combine(outputDir, "analysis.json");
-
-            var jsonOptions = new JsonSerializerOptions
+            var json = JsonSerializer.Serialize(report, new JsonSerializerOptions
             {
                 WriteIndented = true,
                 PropertyNamingPolicy = JsonNamingPolicy.CamelCase
-            };
+            });
+            await File.WriteAllTextAsync(jsonPath, json);
 
-            await File.WriteAllTextAsync(jsonPath, JsonSerializer.Serialize(report, jsonOptions));
-
-            // Generate HTML report if requested
             if (settings.GenerateHtml)
             {
                 var htmlPath = Path.Combine(outputDir, "analysis.html");
-                var htmlContent = _htmlReportGenerator.Generate(report);
-                await File.WriteAllTextAsync(htmlPath, htmlContent);
-                AnsiConsole.MarkupLine($"[green]HTML report saved to:[/] {htmlPath}");
+                await File.WriteAllTextAsync(htmlPath, _htmlReportGenerator.Generate(report));
+                if (!settings.JsonOnly)
+                {
+                    AnsiConsole.MarkupLineInterpolated($"[green]HTML report saved to:[/] {htmlPath}");
+                }
             }
 
-            // Display summary
-            if (!settings.JsonOnly)
+            if (settings.JsonOnly)
             {
-                DisplaySummary(report, settings.Verbose);
+                Console.WriteLine(json);
+                return 0;
             }
 
+            DisplaySummary(report, settings.Verbose);
             AnsiConsole.WriteLine();
-            AnsiConsole.MarkupLine($"[green]JSON report saved to:[/] {jsonPath}");
-            AnsiConsole.MarkupLine($"[blue]Next step:[/] netlift migrate {settings.SolutionPath}");
-
+            AnsiConsole.MarkupLineInterpolated($"[green]JSON report saved to:[/] {jsonPath}");
+            AnsiConsole.MarkupLineInterpolated($"[blue]Next step:[/] netlift migrate \"{settings.SolutionPath}\" --dry-run --target {settings.TargetFramework}");
             return 0;
-        }
-        catch (FileNotFoundException ex)
-        {
-            AnsiConsole.MarkupLine($"[red]Error:[/] File not found: {ex.FileName}");
-            return 1;
         }
         catch (Exception ex)
         {
-            AnsiConsole.MarkupLine("[red]Error:[/] Analysis failed");
-            AnsiConsole.WriteException(ex);
+            Console.Error.WriteLine($"Error: Analysis failed: {(settings.Verbose ? ex.ToString() : ex.Message)}");
             return 1;
         }
     }
 
-    private void DisplaySummary(AnalysisReport report, bool verbose)
+    private async Task<AnalysisReport> AnalyzeAsync(Settings settings, ProgressContext? progress = null)
+    {
+        var parseTask = progress?.AddTask("[cyan]Parsing solution[/]");
+        var solution = await _solutionParser.ParseAsync(settings.SolutionPath);
+        parseTask?.Increment(100);
+
+        var projects = solution.Projects.Where(p => p.DetectedType != ProjectType.SolutionFolder).ToList();
+        if (settings.Verbose)
+        {
+            Console.Error.WriteLine($"Projects found: {projects.Count}");
+        }
+
+        var projectInfos = new List<ProjectInfo>();
+        var analyzeTask = projects.Count > 0
+            ? progress?.AddTask("[cyan]Analyzing projects[/]", maxValue: projects.Count)
+            : null;
+        foreach (var project in projects)
+        {
+            if (!File.Exists(project.AbsolutePath))
+            {
+                Console.Error.WriteLine($"Warning: Skipping missing project file: {project.AbsolutePath}");
+            }
+            else if (!_projectParser.CanParse(project.AbsolutePath))
+            {
+                Console.Error.WriteLine($"Warning: Skipping project that could not be parsed: {project.AbsolutePath}");
+            }
+            else
+            {
+                var info = await _projectParser.AnalyzeAsync(project.AbsolutePath);
+                var packagePath = Path.Combine(Path.GetDirectoryName(project.AbsolutePath) ?? ".", "packages.config");
+                if (File.Exists(packagePath))
+                {
+                    info.PackageReferences.AddRange(_packagesConfigParser.Parse(packagePath));
+                }
+                projectInfos.Add(info);
+            }
+            analyzeTask?.Increment(1);
+        }
+
+        var graphTask = progress?.AddTask("[cyan]Building dependency graph[/]");
+        var graph = _dependencyGraphBuilder.Build(solution, projectInfos);
+        graphTask?.Increment(100);
+        foreach (var cycle in graph.CircularPaths)
+        {
+            Console.Error.WriteLine($"Warning: Circular dependency: {cycle}");
+        }
+
+        var reportTask = progress?.AddTask("[cyan]Generating report[/]");
+        var report = _reportBuilder.BuildReport(solution, projectInfos, settings.TargetFramework);
+        reportTask?.Increment(100);
+        return report;
+    }
+
+    private static void DisplaySummary(AnalysisReport report, bool verbose)
     {
         AnsiConsole.WriteLine();
 
@@ -287,9 +231,9 @@ public sealed class AnalyzeCommand : AsyncCommand<AnalyzeCommand.Settings>
 
         table.AddColumn(new TableColumn("[bold]NetLift Analysis Report[/]").Centered());
 
-        table.AddRow($"[cyan]Solution:[/] {report.SolutionName}");
+        table.AddRow($"[cyan]Solution:[/] {Markup.Escape(report.SolutionName)}");
         table.AddRow($"[cyan]Projects:[/] {report.TotalProjects}");
-        table.AddRow($"[cyan]Target:[/] {report.TargetFramework}");
+        table.AddRow($"[cyan]Target:[/] {Markup.Escape(report.TargetFramework)}");
         table.AddRow($"[cyan]Complexity:[/] {report.OverallComplexity?.Level.ToString() ?? "Unknown"} (Score: {report.OverallComplexity?.Score ?? 0}/100)");
 
         AnsiConsole.Write(table);
@@ -321,7 +265,7 @@ public sealed class AnalyzeCommand : AsyncCommand<AnalyzeCommand.Settings>
                 };
 
                 projectTable.AddRow(
-                    project.ProjectName,
+                    Markup.Escape(project.ProjectName),
                     project.PrimaryType.ToString(),
                     $"[{complexityColor}]{project.Complexity?.Level.ToString() ?? "Unknown"}[/]",
                     project.DependencyCount.ToString()
@@ -356,7 +300,7 @@ public sealed class AnalyzeCommand : AsyncCommand<AnalyzeCommand.Settings>
                 foreach (var issue in report.Issues.Take(5))
                 {
                     var severityColor = issue.Severity == IssueSeverity.Error ? "red" : "yellow";
-                    AnsiConsole.MarkupLine($"  [{severityColor}]{issue.Severity}:[/] {issue.Description}");
+                    AnsiConsole.MarkupLine($"  [{severityColor}]{issue.Severity}:[/] {Markup.Escape(issue.Description)}");
                 }
 
                 if (report.Issues.Count > 5)
@@ -374,14 +318,14 @@ public sealed class AnalyzeCommand : AsyncCommand<AnalyzeCommand.Settings>
 
             foreach (var phase in report.RecommendedPhases)
             {
-                AnsiConsole.MarkupLine($"  [cyan]Phase {phase.Order}:[/] {phase.Name}");
-                AnsiConsole.MarkupLine($"    {phase.Description}");
+                AnsiConsole.MarkupLineInterpolated($"  [cyan]Phase {phase.Order}:[/] {phase.Name}");
+                AnsiConsole.WriteLine($"    {phase.Description}");
                 AnsiConsole.MarkupLine($"    [dim]Projects:[/] {phase.AffectedProjects.Count}");
                 if (verbose)
                 {
                     foreach (var project in phase.AffectedProjects.Take(3))
                     {
-                        AnsiConsole.MarkupLine($"      - {project}");
+                        AnsiConsole.WriteLine($"      - {project}");
                     }
                     if (phase.AffectedProjects.Count > 3)
                     {

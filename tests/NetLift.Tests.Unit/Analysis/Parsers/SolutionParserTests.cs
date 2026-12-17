@@ -91,8 +91,8 @@ public class SolutionParserTests
 
         // Assert
         var project = result.Projects.First();
-        project.AbsolutePath.Should().NotBeNullOrEmpty();
-        project.AbsolutePath.Should().EndWith("Mvc5Basic.csproj");
+        project.AbsolutePath.Should().Be(Path.Combine(_testFixturesPath, "mvc5-basic", "Mvc5Basic", "Mvc5Basic.csproj"));
+        File.Exists(project.AbsolutePath).Should().BeTrue();
         Path.IsPathFullyQualified(project.AbsolutePath).Should().BeTrue();
     }
 

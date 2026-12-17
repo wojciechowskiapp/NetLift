@@ -17,6 +17,7 @@ public sealed class ValidateCommand : AsyncCommand<ValidateCommand.Settings>
     private readonly ITestRunner _testRunner;
     private readonly IConfidenceScorer _confidenceScorer;
     private readonly IFullHtmlReportGenerator _htmlReportGenerator;
+    private readonly ISolutionParser? _solutionParser;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ValidateCommand"/> class.
@@ -25,16 +26,19 @@ public sealed class ValidateCommand : AsyncCommand<ValidateCommand.Settings>
     /// <param name="testRunner">The test runner service.</param>
     /// <param name="confidenceScorer">The confidence scorer service.</param>
     /// <param name="htmlReportGenerator">The HTML report generator service.</param>
+    /// <param name="solutionParser">Reads project paths for the validation report.</param>
     public ValidateCommand(
         IBuildValidator buildValidator,
         ITestRunner testRunner,
         IConfidenceScorer confidenceScorer,
-        IFullHtmlReportGenerator htmlReportGenerator)
+        IFullHtmlReportGenerator htmlReportGenerator,
+        ISolutionParser? solutionParser = null)
     {
         _buildValidator = buildValidator ?? throw new ArgumentNullException(nameof(buildValidator));
         _testRunner = testRunner ?? throw new ArgumentNullException(nameof(testRunner));
         _confidenceScorer = confidenceScorer ?? throw new ArgumentNullException(nameof(confidenceScorer));
         _htmlReportGenerator = htmlReportGenerator ?? throw new ArgumentNullException(nameof(htmlReportGenerator));
+        _solutionParser = solutionParser;
     }
 
     /// <summary>
@@ -195,11 +199,12 @@ public sealed class ValidateCommand : AsyncCommand<ValidateCommand.Settings>
             var outputDir = settings.OutputDirectory ?? Directory.GetCurrentDirectory();
             Directory.CreateDirectory(outputDir);
 
+            var (targets, projectCount) = await ReadTargetsAsync(solutionPath);
             var reportData = new MigrationReportData
             {
                 SolutionName = solutionName,
-                TargetFramework = "net8.0",
-                ProjectCount = 0,
+                TargetFramework = targets,
+                ProjectCount = projectCount,
                 FilesTransformed = 0,
                 BuildResult = buildResult,
                 TestResult = testResult,
@@ -225,6 +230,35 @@ public sealed class ValidateCommand : AsyncCommand<ValidateCommand.Settings>
             AnsiConsole.WriteException(ex);
             return 1;
         }
+    }
+
+    private async Task<(string Targets, int Projects)> ReadTargetsAsync(string path)
+    {
+        var files = new List<string>();
+        if (path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
+            files.Add(path);
+        else if (_solutionParser?.IsValidSolutionFile(path) == true)
+            files.AddRange((await _solutionParser.ParseAsync(path)).Projects
+                .Where(p => p.AbsolutePath.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
+                .Select(p => p.AbsolutePath));
+
+        var targets = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in files.Where(File.Exists))
+        {
+            try
+            {
+                var values = XDocument.Load(file).Descendants()
+                    .Where(e => e.Name.LocalName is "TargetFramework" or "TargetFrameworks")
+                    .SelectMany(e => e.Value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+                targets.UnionWith(values);
+            }
+            catch (Exception ex) when (ex is IOException or System.Xml.XmlException or UnauthorizedAccessException)
+            {
+                // Preserve the build diagnostics even for unreadable project files.
+            }
+        }
+
+        return (targets.Count > 0 ? string.Join(", ", targets) : "Unknown", files.Count);
     }
 
     private static void DisplayHeader(string solutionName, Settings settings)

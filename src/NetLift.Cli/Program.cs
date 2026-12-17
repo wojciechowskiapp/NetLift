@@ -190,17 +190,24 @@ app.Configure(config =>
 {
     config.SetApplicationName("netlift");
     config.SetApplicationVersion("0.1.0");
+    // Ignoring an unknown option such as --dryrun can turn a preview into an edit.
+    config.UseStrictParsing();
+    config.SetExceptionHandler(ex =>
+    {
+        Console.Error.WriteLine(ex.Message);
+        return 1;
+    });
 
     config.AddCommand<AnalyzeCommand>("analyze")
         .WithDescription("Analyze a solution for migration readiness")
         .WithExample(new[] { "analyze", "MySolution.sln" })
         .WithExample(new[] { "analyze", "MySolution.sln", "--output", "./reports" })
-        .WithExample(new[] { "analyze", "MySolution.sln", "--target", "net9.0" });
+        .WithExample(new[] { "analyze", "MySolution.sln", "--target", "net11.0" });
 
     config.AddCommand<MigrateCommand>("migrate")
-        .WithDescription("Migrate a solution to .NET 8+")
+        .WithDescription("Migrate a .NET Framework solution to modern .NET")
         .WithExample(new[] { "migrate", "MySolution.sln" })
-        .WithExample(new[] { "migrate", "MySolution.sln", "--target", "net9.0" })
+        .WithExample(new[] { "migrate", "MySolution.sln", "--target", "net11.0" })
         .WithExample(new[] { "migrate", "MySolution.sln", "--dry-run" })
         .WithExample(new[] { "migrate", "MySolution.sln", "--interactive" });
 
@@ -219,7 +226,6 @@ app.Configure(config =>
         .WithExample(new[] { "validate", "MySolution.sln", "--format", "json" });
 
 #if DEBUG
-    config.PropagateExceptions();
     config.ValidateExamples();
 #endif
 });

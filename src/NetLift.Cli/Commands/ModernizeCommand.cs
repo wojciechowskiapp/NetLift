@@ -334,6 +334,9 @@ public sealed class ModernizeCommand : AsyncCommand<ModernizeCommand.Settings>
             // If analyze-only, stop here
             if (options.AnalyzeOnly)
             {
+                result.Warnings.AddRange(analysis.Diagnostics
+                    .Where(d => d.Severity == DiagnosticSeverity.Warning)
+                    .Select(d => d.Message));
                 result.Success = true;
                 return result;
             }
@@ -393,9 +396,9 @@ public sealed class ModernizeCommand : AsyncCommand<ModernizeCommand.Settings>
 
             if (settings.Verbose)
             {
-                AnsiConsole.MarkupLine($"[dim]Modernized {projectInfo.AssemblyName ?? projectInfo.Name}: " +
-                    $"{modernizationResult.GeneratedFiles.Count} files generated, " +
-                    $"{modernizationResult.ModifiedFiles.Count} files modified[/]");
+                AnsiConsole.MarkupLine(options.DryRun
+                    ? $"[dim]Planned changes for {result.ProjectName}: generate {result.GeneratedFilesCount}, modify {result.ModifiedFilesCount}[/]"
+                    : $"[dim]Modernized {result.ProjectName}: {result.GeneratedFilesCount} files generated, {result.ModifiedFilesCount} files modified[/]");
             }
         }
         catch (Exception ex)
@@ -525,6 +528,11 @@ public sealed class ModernizeCommand : AsyncCommand<ModernizeCommand.Settings>
             if (warnings.Count > 0)
             {
                 AnsiConsole.MarkupLine($"[yellow]Warnings:[/] {warnings.Count}");
+                foreach (var warning in warnings)
+                {
+                    var location = warning.Line is int line ? $"{Path.GetFileName(warning.FilePath)}:{line} " : "";
+                    AnsiConsole.MarkupLineInterpolated($"  [yellow]{warning.Code}[/] {location}{warning.Message}");
+                }
             }
 
             if (errors.Count > 0)
@@ -539,6 +547,8 @@ public sealed class ModernizeCommand : AsyncCommand<ModernizeCommand.Settings>
     private static void DisplayModernizationResults(List<ProjectModernizationResult> results, Settings settings)
     {
         AnsiConsole.WriteLine();
+        if (settings.DryRun)
+            AnsiConsole.MarkupLine("[magenta]Preview only. No project files were written.[/]");
 
         var table = new Table()
             .Border(TableBorder.Rounded)
