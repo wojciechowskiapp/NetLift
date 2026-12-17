@@ -24,6 +24,16 @@ public sealed class MigrationTargetTests : E2ETestBase
     }
 
     [Fact]
+    public async Task Migrate_MissingProjectsCannotReportSuccess()
+    {
+        File.Copy(Path.Combine(FixturePath, "Mvc5Basic.sln"), Path.Combine(WorkingDirectory, "Mvc5Basic.sln"));
+        var (exit, output) = await RunAsync("migrate", "Mvc5Basic.sln");
+
+        exit.Should().NotBe(0);
+        output.Should().Contain("No projects were processed");
+    }
+
+    [Fact]
     public async Task Migrate_PreviewLeavesTheSolutionUntouched()
     {
         CopyFixtureToWorkingDirectory();

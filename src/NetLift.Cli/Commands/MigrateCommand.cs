@@ -271,6 +271,12 @@ public sealed class MigrateCommand : AsyncCommand<MigrateCommand.Settings>
                     migrateTask.StopTask();
                 });
 
+            if (migrationResults.Count == 0)
+            {
+                Console.Error.WriteLine("No projects were processed. Check the project paths in the solution.");
+                return 1;
+            }
+
             // If dry-run, display dry-run report
             if (settings.DryRun)
             {

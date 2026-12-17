@@ -124,7 +124,9 @@ public partial class SolutionParser : ISolutionParser
                 continue;
             }
 
-            var absolutePath = Path.GetFullPath(Path.Combine(solutionDir, relativePath));
+            // Visual Studio writes backslashes even when the solution is opened on Linux.
+            var localPath = relativePath.Replace('\\', Path.DirectorySeparatorChar);
+            var absolutePath = Path.GetFullPath(Path.Combine(solutionDir, localPath));
             var detectedType = ProjectTypeGuids.GetProjectType(typeGuid);
 
             var projectRef = new SolutionProject
