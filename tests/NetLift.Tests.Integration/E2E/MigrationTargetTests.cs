@@ -9,6 +9,28 @@ namespace NetLift.Tests.Integration.E2E;
 [Collection("E2E")]
 public sealed class MigrationTargetTests : E2ETestBase
 {
+    [Fact]
+    public async Task Modernize_BareSdkProjectName_ReportsPossibleQueryWritesWithoutEditing()
+    {
+        await File.WriteAllTextAsync(Path.Combine(WorkingDirectory, "Store.csproj"),
+            "<Project Sdk='Microsoft.NET.Sdk.Web'><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>");
+        await File.WriteAllTextAsync(Path.Combine(WorkingDirectory, "CartController.cs"), """
+            public class CartController : Controller
+            {
+                public ActionResult AddToCart(Album album)
+                {
+                    cart.AddToCart(album);
+                    return View();
+                }
+            }
+            """);
+        var before = Snapshot();
+        var (exit, output) = await RunAsync("modernize", "Store.csproj", "--pattern", "cqrs", "--analyze-only");
+        exit.Should().Be(0, output);
+        output.Should().Contain("MOD012").And.Contain("CartController.cs:5");
+        Snapshot().Should().BeEquivalentTo(before);
+    }
+
     [Theory]
     [InlineData("migrate", "Mvc5Basic.sln", "--dryrun")]
     [InlineData("migrate", "Mvc5Basic.sln", "--dry-run-output", "report.md")]

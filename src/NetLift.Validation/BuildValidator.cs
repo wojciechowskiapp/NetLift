@@ -43,7 +43,8 @@ public partial class BuildValidator : IBuildValidator
         var processStartInfo = new ProcessStartInfo
         {
             FileName = "dotnet",
-            Arguments = $"build \"{solutionOrProjectPath}\" --no-incremental",
+            // A reusable worker can keep the redirected streams open after a multi-target build.
+            ArgumentList = { "build", solutionOrProjectPath, "--no-incremental", "-nodeReuse:false" },
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
@@ -68,32 +69,16 @@ public partial class BuildValidator : IBuildValidator
             }
         };
 
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(DefaultTimeout);
+        cancellationToken.ThrowIfCancellationRequested();
         process.Start();
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
 
         try
         {
-            await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-
-            // Additional timeout check
-            var timeoutTask = Task.Delay(DefaultTimeout, cancellationToken);
-            var processTask = Task.Run(() =>
-            {
-                process.WaitForExit();
-            }, cancellationToken);
-
-            var completedTask = await Task.WhenAny(processTask, timeoutTask).ConfigureAwait(false);
-
-            if (completedTask == timeoutTask)
-            {
-                if (!process.HasExited)
-                {
-                    process.Kill(entireProcessTree: true);
-                }
-
-                throw new TimeoutException($"Build operation timed out after {DefaultTimeout.TotalMinutes} minutes.");
-            }
+            await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -101,6 +86,8 @@ public partial class BuildValidator : IBuildValidator
             {
                 process.Kill(entireProcessTree: true);
             }
+            if (!cancellationToken.IsCancellationRequested)
+                throw new TimeoutException($"Build operation timed out after {DefaultTimeout.TotalMinutes} minutes.");
             throw;
         }
 
