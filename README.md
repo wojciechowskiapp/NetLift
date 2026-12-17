@@ -2,37 +2,119 @@
 
 NetLift uses Roslyn to help move ASP.NET MVC 5 and Web API projects from .NET Framework to modern .NET.
 
-Here’s what the optional CQRS refactoring did in the [.NET 8 migration of ContosoUniversity](https://github.com/wojciechowskiapp/ContosoUniversity.LegacyMigration/pull/2). The controller still picks the view. A new handler loads the courses and their departments.
+In ContosoUniversity, [one 46-line action](https://github.com/wojciechowskiapp/ContosoUniversity.LegacyMigration/blob/0e9341cd73f33e949c62339645cf8d78a1459246/ContosoUniversity/Controllers/StudentsController.cs#L21-L66) remembered the last search, filtered students, chose a sort order and loaded three rows per page. Here’s the same job split between a short controller and a query handler.
 
-![CourseController.Index used to call db.Courses.Include directly. It now sends CourseGetListQuery. CourseGetListHandler runs the database query in CourseGetListQuery.cs.](docs/course-controller.svg)
+<picture>
+  <source media="(max-width: 700px)" srcset="docs/students-mobile.svg">
+  <img src="docs/students.svg" alt="Before, StudentsController.Index filtered, sorted and paged the class list. After review, the action awaits sender.Send(query, ct) and returns a view. StudentsGetListHandler awaits CountAsync and ToListAsync with the same cancellation token.">
+</picture>
 
-Running today’s `modernize --pattern cqrs` on the original controller in isolation reproduced these lines. **The generated code still needs review before it will compile.**
+**NetLift generated** an [async controller action](https://github.com/wojciechowskiapp/ContosoUniversity.LegacyMigration/blob/974b444a347496ac1dcab043f44ac6d9080d7570/ContosoUniversity/Controllers/StudentsController.cs#L33-L39) and a [query handler](https://github.com/wojciechowskiapp/ContosoUniversity.LegacyMigration/blob/974b444a347496ac1dcab043f44ac6d9080d7570/ContosoUniversity/Application/Students/Queries/StudentsGetListQuery.cs#L61-L114) in the original .NET 8 migration. The controller awaited the mediator, but the handler still used synchronous `ToPagedList` and its result types didn’t match.
+
+**After review**, the .NET 11 example above returns a typed `StudentPage` and passes the cancellation token through MediatR to both EF Core calls. Student IDs break sorting ties so the two students named Cole in the tests appear in a predictable order across pages.
 
 <details>
-<summary>Compare the C# excerpts and check the return type</summary>
+<summary>Read the full async controller, query and handler</summary>
 
-**Before** · [CourseController.cs](https://github.com/wojciechowskiapp/ContosoUniversity.LegacyMigration/blob/0e9341cd73f33e949c62339645cf8d78a1459246/ContosoUniversity/Controllers/CourseController.cs#L19-L23)
-
-```csharp
-var courses = db.Courses.Include(c => c.Department);
-return View(courses.ToList());
-```
-
-**After** · [CourseController.cs](https://github.com/wojciechowskiapp/ContosoUniversity.LegacyMigration/blob/974b444a347496ac1dcab043f44ac6d9080d7570/ContosoUniversity/Controllers/CourseController.cs#L33-L37)
+[StudentsController.cs](samples/Students/StudentsController.cs)
 
 ```csharp
-var result = await _mediator.Send(new CourseGetListQuery());
-return result.IsSuccess ? View(result.Value) : NotFound();
+using MediatR;
+using Microsoft.AspNetCore.Mvc;
+
+namespace Students;
+
+public sealed class StudentsController(ISender sender) : Controller
+{
+    [HttpGet]
+    public async Task<IActionResult> Index(
+        [FromQuery] StudentsGetListQuery query,
+        CancellationToken ct)
+    {
+        var page = await sender.Send(query, ct);
+        return View(page);
+    }
+}
 ```
 
-**New handler** · [CourseGetListQuery.cs](https://github.com/wojciechowskiapp/ContosoUniversity.LegacyMigration/blob/974b444a347496ac1dcab043f44ac6d9080d7570/ContosoUniversity/Application/Course/Queries/CourseGetListQuery.cs#L17-L38)
+[StudentsGetListQuery.cs](samples/Students/StudentsGetListQuery.cs)
 
 ```csharp
-var courses = _context.Courses.Include(c => c.Department);
-return Result.Success(courses.ToList());
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+
+namespace Students;
+
+public sealed record StudentsGetListQuery(
+    string? SortOrder = null,
+    string? CurrentFilter = null,
+    string? SearchString = null,
+    int? Page = null) : IRequest<StudentPage>;
+
+public sealed record StudentPage(
+    IReadOnlyList<Student> Rows, int Total, int Page, string? Filter, string? SortOrder);
+
+public sealed class StudentsGetListHandler(SchoolContext db)
+    : IRequestHandler<StudentsGetListQuery, StudentPage>
+{
+    private const int PageSize = 3;
+
+    public async Task<StudentPage> Handle(
+        StudentsGetListQuery query, CancellationToken ct)
+    {
+        var filter = query.SearchString ?? query.CurrentFilter;
+        var page = query.SearchString is null ? Math.Max(1, query.Page ?? 1) : 1;
+        var students = db.Students.AsNoTracking();
+
+        if (!string.IsNullOrEmpty(filter))
+        {
+            students = students.Where(s =>
+                s.LastName.Contains(filter) || s.FirstMidName.Contains(filter));
+        }
+
+        var sorted = query.SortOrder switch
+        {
+            "name_desc" => students.OrderByDescending(s => s.LastName),
+            "Date" => students.OrderBy(s => s.EnrollmentDate),
+            "date_desc" => students.OrderByDescending(s => s.EnrollmentDate),
+            _ => students.OrderBy(s => s.LastName)
+        };
+
+        var total = await students.CountAsync(ct);
+        var offset = (int)Math.Min((page - 1L) * PageSize, total);
+        var rows = await sorted.ThenBy(s => s.Id)
+            .Skip(offset).Take(PageSize)
+            .ToListAsync(ct);
+
+        return new StudentPage(rows, total, page, filter, query.SortOrder);
+    }
+}
 ```
 
-The generated `Handle` method declares `Task<Result>` but returns a `Result<T>` directly. Check that the query and handler agree on the result type, then test that the view receives the list with its departments.
+The [seven tests](samples/Students/StudentsTests.cs) run the controller, MediatR and EF Core against [in-memory SQLite](samples/Students/SchoolContext.cs). They check search, sorting, paging and a request cancelled before execution. They inspect the view model without rendering Razor. [SQLite runs its I/O synchronously](https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/async), so use your production database provider to measure async I/O under load.
+
+Run the standalone example with the .NET 11 SDK. Its dependencies stay separate from the CLI.
+
+```sh
+dotnet test samples/Students/Students.csproj
+```
+
+</details>
+
+<details>
+<summary>Compare the generated draft with the reviewed code</summary>
+
+Running `modernize --pattern cqrs` on the original controller in isolation reproduces these lines from the [ContosoUniversity migration](https://github.com/wojciechowskiapp/ContosoUniversity.LegacyMigration/pull/2).
+
+```csharp
+int pageSize = 3;
+int pageNumber = (request.Page ?? 1);
+return Result.Success(students.ToPagedList(pageNumber, pageSize));
+```
+
+The handler declares `Task<Result>` and returns a `Result<T>` directly. The draft also tries to reassign properties on a positional record. The reviewed example keeps the search and page in local variables and awaits both database calls before returning `StudentPage`.
+
+For a smaller example, see the [course lookup before and after generation](docs/course-controller.svg).
 
 </details>
 
