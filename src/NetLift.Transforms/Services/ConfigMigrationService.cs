@@ -383,7 +383,8 @@ public sealed class ConfigMigrationService : IConfigMigrationService
 
         return new ProgramGenerationOptions
         {
-            IncludeSwagger = true,
+            // Microsoft.NET.Sdk.Web does not supply Swashbuckle's extension methods.
+            IncludeSwagger = false,
             IncludeAuthentication = false, // Will be set by authentication migration
             IncludeSession = false, // Will be set by session migration
             IncludeHealthChecks = true,

@@ -308,8 +308,10 @@ public class ModernizeE2ETests : IClassFixture<ModernizeE2EFixture>
 
     #region Tests requiring separate execution (different options or setup)
 
-    [Fact]
-    public async Task ModernizeAsync_WithDryRun_DoesNotModifyOriginalFiles()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ModernizeAsync_WithDryRun_PlansChangesWithoutWritingFiles(bool customOutput)
     {
         // This test needs its own setup with DryRun = true
         var workingDir = Path.Combine(Path.GetTempPath(), $"netlift-dryrun-{Guid.NewGuid():N}");
@@ -320,19 +322,26 @@ public class ModernizeE2ETests : IClassFixture<ModernizeE2EFixture>
             var projectInfo = await CreateTestProjectAsync(workingDir);
             var originalControllerPath = Path.Combine(workingDir, "Controllers", "ProductsController.cs");
             var originalContent = await File.ReadAllTextAsync(originalControllerPath);
+            var originalEntries = Directory.GetFileSystemEntries(workingDir, "*", SearchOption.AllDirectories);
 
             var orchestrator = CreateModernizationOrchestrator();
             var options = new ModernizationOptions
             {
                 Patterns = new HashSet<ModernizationPattern> { ModernizationPattern.Cqrs },
+                OutputPath = customOutput ? Path.Combine(workingDir, "preview") : null,
                 DryRun = true
             };
 
             var result = await orchestrator.ModernizeAsync(projectInfo, options);
 
-            result.Should().NotBeNull();
+            result.Success.Should().BeTrue();
             result.GeneratedFiles.Should().NotBeEmpty("dry-run should still analyze and plan file generation");
+            result.ModifiedFiles.Should().ContainSingle(f => f.FilePath == originalControllerPath);
             result.Diagnostics.Should().NotBeEmpty("dry-run should provide diagnostics");
+
+            (await File.ReadAllTextAsync(originalControllerPath)).Should().Be(originalContent);
+            Directory.GetFileSystemEntries(workingDir, "*", SearchOption.AllDirectories)
+                .Should().BeEquivalentTo(originalEntries, "a preview must not create files or directories");
         }
         finally
         {

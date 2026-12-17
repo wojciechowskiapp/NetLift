@@ -670,7 +670,7 @@ public class MigrationOrchestrator : IMigrationOrchestrator
         DetectAndAddRequiredNamespaces(projectInfo, diagnostics);
 
         var viewImportsPath = Path.Combine(viewsDir, "_ViewImports.cshtml");
-        var viewImportsContent = _viewImportsGenerator.Generate(rootNamespace);
+        var viewImportsContent = _viewImportsGenerator.Generate(rootNamespace, projectDir);
 
         changes.Add(new FileChange
         {

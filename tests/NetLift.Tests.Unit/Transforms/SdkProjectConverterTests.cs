@@ -193,8 +193,32 @@ public class SdkProjectConverterTests
 
     #region Target Framework Conversion Tests
 
+    [Theory]
+    [InlineData("net6.0", "6.0.36")]
+    [InlineData("net7.0", "7.0.20")]
+    [InlineData("net8.0", "8.0.34")]
+    [InlineData("net9.0", "9.0.23")]
+    [InlineData("net10.0", "10.0.16")]
+    [InlineData("net11.0", "11.0.1")]
+    public void Convert_MatchesEfCoreReferencesToMigrationTarget(string target, string efVersion)
+    {
+        var project = new ProjectInfo
+        {
+            Name = "Shop",
+            PackageReferences = [new PackageReference { Id = "EntityFramework", Version = "6.4.4" }]
+        };
+
+        var converted = _converter.Convert(project, target);
+        converted.Descendants("TargetFramework").Single().Value.Should().Be(target);
+        var packages = converted.Descendants("PackageReference").ToList();
+        packages.Should().HaveCount(3);
+        packages.Should().OnlyContain(p => (string?)p.Attribute("Version") == efVersion);
+        var mapping = new NetLift.Transforms.Services.PackageMappingService();
+        mapping.GetMappedPackage("EntityFramework", "6.4.4", target).RecommendedVersion.Should().Be(efVersion);
+    }
+
     [Fact]
-    public void Convert_Framework48_ShouldConvertToNet80()
+    public void Convert_Framework48_ShouldConvertToNet11()
     {
         // Arrange
         var projectInfo = new ProjectInfo
@@ -213,7 +237,7 @@ public class SdkProjectConverterTests
             .FirstOrDefault();
 
         targetFramework.Should().NotBeNull();
-        targetFramework!.Value.Should().Be("net8.0");
+        targetFramework!.Value.Should().Be("net11.0");
     }
 
     [Fact]
@@ -263,7 +287,7 @@ public class SdkProjectConverterTests
     }
 
     [Fact]
-    public void Convert_NoTargetFramework_ShouldDefaultToNet80()
+    public void Convert_NoTargetFramework_ShouldDefaultToNet11()
     {
         // Arrange
         var projectInfo = new ProjectInfo
@@ -281,7 +305,7 @@ public class SdkProjectConverterTests
             .FirstOrDefault();
 
         targetFramework.Should().NotBeNull();
-        targetFramework!.Value.Should().Be("net8.0");
+        targetFramework!.Value.Should().Be("net11.0");
     }
 
     [Fact]
@@ -648,7 +672,7 @@ public class SdkProjectConverterTests
 
         var propertyGroup = result.Root.Element("PropertyGroup");
         propertyGroup.Should().NotBeNull();
-        propertyGroup!.Element("TargetFramework")!.Value.Should().Be("net8.0");
+        propertyGroup!.Element("TargetFramework")!.Value.Should().Be("net11.0");
         propertyGroup.Element("RootNamespace")!.Value.Should().Be("MyCompany.MyMvcApp");
         propertyGroup.Element("OutputType").Should().BeNull(); // Library is default
     }

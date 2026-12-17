@@ -1,6 +1,7 @@
 using System.Xml.Linq;
 using NetLift.Core.Interfaces;
 using NetLift.Core.Models;
+using NetLift.Transforms;
 using NetLift.Cli.Renderers;
 using Spectre.Console;
 using Spectre.Console.Cli;
@@ -68,9 +69,9 @@ public sealed class MigrateCommand : AsyncCommand<MigrateCommand.Settings>
         /// Target framework version.
         /// </summary>
         [CommandOption("-t|--target")]
-        [Description("Target framework (e.g., net8.0, net9.0)")]
-        [DefaultValue("net8.0")]
-        public string TargetFramework { get; set; } = "net8.0";
+        [Description(MigrationTargets.Description)]
+        [DefaultValue(MigrationTargets.Default)]
+        public string TargetFramework { get; set; } = MigrationTargets.Default;
 
         /// <summary>
         /// Skip backup creation.
@@ -120,6 +121,13 @@ public sealed class MigrateCommand : AsyncCommand<MigrateCommand.Settings>
     /// <returns>Exit code (0 for success).</returns>
     public override async Task<int> ExecuteAsync(CommandContext context, Settings settings)
     {
+        settings.TargetFramework = settings.TargetFramework.Trim().ToLowerInvariant();
+        if (!MigrationTargets.IsSupported(settings.TargetFramework))
+        {
+            Console.Error.WriteLine(MigrationTargets.UnsupportedMessage(settings.TargetFramework));
+            return 1;
+        }
+
         try
         {
             // Validate solution file
@@ -378,6 +386,14 @@ public sealed class MigrateCommand : AsyncCommand<MigrateCommand.Settings>
                 var conversionResult = _packageReferenceConverter.Convert(packagesConfig, settings.TargetFramework);
                 AddPackageReferencesToProject(sdkProject, conversionResult);
 
+                if (conversionResult.ManualReviewRequired.Count > 0)
+                {
+                    var ids = string.Join(", ", conversionResult.ManualReviewRequired.Select(p => p.Id));
+                    var message = $"Port authentication and middleware manually. Legacy packages excluded: {ids}";
+                    result.ManualTasks.Add(message);
+                    result.Warnings.Add(message);
+                }
+
                 // Add warnings from conversion
                 foreach (var warning in conversionResult.Warnings)
                 {
@@ -516,7 +532,7 @@ public sealed class MigrateCommand : AsyncCommand<MigrateCommand.Settings>
             result.BackupCreated = !settings.NoBackup && !settings.DryRun;
             result.FilesTransformed = migrationResult.FilesTransformed;
             result.OverallConfidence = migrationResult.OverallConfidence;
-            result.ManualTasks = migrationResult.ManualTasks.ToList();
+            result.ManualTasks.AddRange(migrationResult.ManualTasks);
 
             if (settings.Verbose)
             {

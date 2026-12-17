@@ -159,8 +159,12 @@ public class PackageReferenceConverterTests
         result.RemovedPackages[0].Id.Should().Be("Microsoft.AspNet.WebApi");
     }
 
-    [Fact]
-    public void Convert_RemovesSystemRuntimeForModernDotNet()
+    [Theory]
+    [InlineData("net8.0")]
+    [InlineData("net9.0")]
+    [InlineData("net10.0")]
+    [InlineData("net11.0")]
+    public void Convert_RemovesSystemRuntimeForModernDotNet(string target)
     {
         // Arrange
         var packagesConfig = new PackagesConfig
@@ -174,14 +178,14 @@ public class PackageReferenceConverterTests
         };
 
         // Act
-        var result = _converter.Convert(packagesConfig, "net8.0");
+        var result = _converter.Convert(packagesConfig, target);
 
         // Assert
         result.Packages.Should().BeEmpty();
         result.RemovedPackages.Should().HaveCount(3);
         result.Warnings.Should().HaveCount(3);
         result.Warnings.Should().AllSatisfy(w =>
-            w.Message.Should().Contain("now part of net8.0 framework"));
+            w.Message.Should().Contain($"now part of {target} framework"));
     }
 
     [Fact]

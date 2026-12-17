@@ -393,9 +393,9 @@ public sealed class ModernizeCommand : AsyncCommand<ModernizeCommand.Settings>
 
             if (settings.Verbose)
             {
-                AnsiConsole.MarkupLine($"[dim]Modernized {projectInfo.AssemblyName ?? projectInfo.Name}: " +
-                    $"{modernizationResult.GeneratedFiles.Count} files generated, " +
-                    $"{modernizationResult.ModifiedFiles.Count} files modified[/]");
+                AnsiConsole.MarkupLine(options.DryRun
+                    ? $"[dim]Planned changes for {result.ProjectName}: generate {result.GeneratedFilesCount}, modify {result.ModifiedFilesCount}[/]"
+                    : $"[dim]Modernized {result.ProjectName}: {result.GeneratedFilesCount} files generated, {result.ModifiedFilesCount} files modified[/]");
             }
         }
         catch (Exception ex)
@@ -539,6 +539,8 @@ public sealed class ModernizeCommand : AsyncCommand<ModernizeCommand.Settings>
     private static void DisplayModernizationResults(List<ProjectModernizationResult> results, Settings settings)
     {
         AnsiConsole.WriteLine();
+        if (settings.DryRun)
+            AnsiConsole.MarkupLine("[magenta]Preview only. No project files were written.[/]");
 
         var table = new Table()
             .Border(TableBorder.Rounded)

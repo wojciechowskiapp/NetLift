@@ -275,11 +275,7 @@ public class PackageMappingService : IPackageMappingService
                 OldPackage = "EntityFramework",
                 Action = "replace",
                 NewPackage = "Microsoft.EntityFrameworkCore",
-                VersionMapping = new Dictionary<string, string>
-                {
-                    ["net6.0"] = "6.0.33",
-                    ["net8.0"] = "8.0.0"
-                },
+                VersionMapping = new Dictionary<string, string>(MigrationTargets.EfCoreVersions),
                 Reason = "EF6 is legacy - migrate to Entity Framework Core",
                 RequiresCodeChanges = true,
                 MigrationGuide = "https://docs.microsoft.com/ef/core/porting/",

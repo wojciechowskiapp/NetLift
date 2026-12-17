@@ -195,12 +195,12 @@ app.Configure(config =>
         .WithDescription("Analyze a solution for migration readiness")
         .WithExample(new[] { "analyze", "MySolution.sln" })
         .WithExample(new[] { "analyze", "MySolution.sln", "--output", "./reports" })
-        .WithExample(new[] { "analyze", "MySolution.sln", "--target", "net9.0" });
+        .WithExample(new[] { "analyze", "MySolution.sln", "--target", "net11.0" });
 
     config.AddCommand<MigrateCommand>("migrate")
-        .WithDescription("Migrate a solution to .NET 8+")
+        .WithDescription("Migrate a .NET Framework solution to modern .NET")
         .WithExample(new[] { "migrate", "MySolution.sln" })
-        .WithExample(new[] { "migrate", "MySolution.sln", "--target", "net9.0" })
+        .WithExample(new[] { "migrate", "MySolution.sln", "--target", "net11.0" })
         .WithExample(new[] { "migrate", "MySolution.sln", "--dry-run" })
         .WithExample(new[] { "migrate", "MySolution.sln", "--interactive" });
 

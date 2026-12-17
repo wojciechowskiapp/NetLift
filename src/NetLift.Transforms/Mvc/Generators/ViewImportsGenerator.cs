@@ -40,7 +40,10 @@ public sealed class ViewImportsGenerator : IViewImportsGenerator
     }
 
     /// <inheritdoc />
-    public string Generate(string? rootNamespace = null)
+    public string Generate(string? rootNamespace = null) => Generate(rootNamespace, null);
+
+    /// <inheritdoc />
+    public string Generate(string? rootNamespace, string? projectDirectory)
     {
         var sb = new StringBuilder();
         var addedNamespaces = new HashSet<string>(StringComparer.Ordinal);
@@ -71,6 +74,9 @@ public sealed class ViewImportsGenerator : IViewImportsGenerator
 
             foreach (var subdirectory in DefaultRootNamespaceSubdirectories)
             {
+                if (projectDirectory != null && !Directory.Exists(Path.Combine(projectDirectory, subdirectory)))
+                    continue;
+
                 var fullNamespace = $"{rootNamespace}.{subdirectory}";
                 sb.AppendLine($"@using {fullNamespace}");
                 addedNamespaces.Add(fullNamespace);

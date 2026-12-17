@@ -23,8 +23,8 @@ public class SdkProjectConverter : ISdkProjectConverter
         ["v4.7"] = "net47",
         ["v4.7.1"] = "net471",
         ["v4.7.2"] = "net472",
-        ["v4.8"] = "net48",
-        ["v4.8.1"] = "net481",
+        ["v4.8"] = MigrationTargets.Default,
+        ["v4.8.1"] = MigrationTargets.Default,
     };
 
     /// <summary>
@@ -174,30 +174,15 @@ public class SdkProjectConverter : ISdkProjectConverter
     /// <summary>
     /// Converts old-style target framework version to new format.
     /// </summary>
-    private string ConvertTargetFramework(ProjectInfo projectInfo)
+    private static string ConvertTargetFramework(ProjectInfo projectInfo)
     {
-        if (projectInfo.TargetFramework?.OriginalVersion == null)
-        {
-            // Default to net8.0 if no framework specified
-            return "net8.0";
-        }
+        var original = projectInfo.TargetFramework?.OriginalVersion;
+        if (original != null && MigrationTargets.IsSupported(original))
+            return original;
 
-        var originalVersion = projectInfo.TargetFramework.OriginalVersion;
-
-        // Try to map the version
-        if (FrameworkVersionMap.TryGetValue(originalVersion, out var mappedVersion))
-        {
-            // For .NET Framework 4.8+, suggest upgrading to .NET 8.0
-            if (originalVersion == "v4.8" || originalVersion == "v4.8.1")
-            {
-                return "net8.0";
-            }
-
-            return mappedVersion;
-        }
-
-        // Default to net8.0 for unknown versions
-        return "net8.0";
+        return original != null && FrameworkVersionMap.TryGetValue(original, out var mapped)
+            ? mapped
+            : MigrationTargets.Default;
     }
 
     /// <summary>
@@ -281,18 +266,18 @@ public class SdkProjectConverter : ISdkProjectConverter
         bool HasPackageConfig(string packageId) => projectInfo.PackageReferences.Any(p =>
             p.Id.Equals(packageId, StringComparison.OrdinalIgnoreCase));
 
-        // Detect Entity Framework and add EF Core
-        // Only if EF Core isn't already in packages.config
-        var hasEf6 = projectInfo.References.Any(r =>
-            r.Name.Equals("EntityFramework", StringComparison.OrdinalIgnoreCase) ||
-            r.Name.StartsWith("EntityFramework.", StringComparison.OrdinalIgnoreCase));
+        var hasEf6 = HasPackageConfig("EntityFramework") || HasPackageConfig("EntityFramework.SqlServer") ||
+            projectInfo.References.Any(r =>
+                r.Name.Equals("EntityFramework", StringComparison.OrdinalIgnoreCase) ||
+                r.Name.StartsWith("EntityFramework.", StringComparison.OrdinalIgnoreCase));
 
-        if (hasEf6 && !HasPackageConfig("Microsoft.EntityFrameworkCore"))
+        if (hasEf6 && MigrationTargets.EfCoreVersions.TryGetValue(framework, out var efVersion))
         {
-            var efVersion = GetEfCoreVersion(framework);
-            packages.Add(("Microsoft.EntityFrameworkCore", efVersion));
-            packages.Add(("Microsoft.EntityFrameworkCore.SqlServer", efVersion));
-            packages.Add(("Microsoft.EntityFrameworkCore.Tools", efVersion));
+            foreach (var id in new[] { "Microsoft.EntityFrameworkCore", "Microsoft.EntityFrameworkCore.SqlServer", "Microsoft.EntityFrameworkCore.Tools" })
+            {
+                if (!HasPackageConfig(id))
+                    packages.Add((id, efVersion));
+            }
         }
 
         // Detect PagedList and add X.PagedList (ASP.NET Core compatible)
@@ -329,21 +314,6 @@ public class SdkProjectConverter : ISdkProjectConverter
         }
 
         return itemGroup;
-    }
-
-    /// <summary>
-    /// Gets the appropriate EF Core version for the target framework.
-    /// </summary>
-    private static string GetEfCoreVersion(string framework)
-    {
-        return framework switch
-        {
-            "net9.0" => "9.0.0",
-            "net8.0" => "8.0.0",
-            "net7.0" => "7.0.0",
-            "net6.0" => "6.0.0",
-            _ => "8.0.0"
-        };
     }
 
     /// <summary>

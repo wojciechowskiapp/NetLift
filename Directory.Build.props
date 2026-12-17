@@ -1,0 +1,7 @@
+<Project>
+  <PropertyGroup>
+    <!-- Keep a single runnable CLI target, including on machines using the older SDK. -->
+    <NetLiftTargetFramework>net8.0</NetLiftTargetFramework>
+    <NetLiftTargetFramework Condition="'$(NETCoreAppMaximumVersion)' != '' and $([MSBuild]::VersionGreaterThanOrEquals('$(NETCoreAppMaximumVersion)', '11.0'))">net11.0</NetLiftTargetFramework>
+  </PropertyGroup>
+</Project>
