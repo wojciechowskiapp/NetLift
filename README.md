@@ -1,13 +1,40 @@
 # NetLift
 
-NetLift is a small C# and Roslyn experiment for moving ASP.NET MVC 5 and Web API projects from .NET Framework to modern .NET. It shows which dependencies need attention and previews edits to project files and source code.
+NetLift uses Roslyn to help move ASP.NET MVC 5 and Web API projects from .NET Framework to modern .NET.
 
-```mermaid
-flowchart LR
-  A[Analyze] --> B[Preview edits] --> C{Human review}
-  C -->|Approve| D[Migrate a copy] --> E[Build and test]
-  C -->|Revise| B
+Here’s what the optional CQRS refactoring did in the [.NET 8 migration of ContosoUniversity](https://github.com/wojciechowskiapp/ContosoUniversity.LegacyMigration/pull/2). The controller still picks the view. A new handler loads the courses and their departments.
+
+![CourseController.Index used to call db.Courses.Include directly. It now sends CourseGetListQuery. CourseGetListHandler runs the database query in CourseGetListQuery.cs.](docs/course-controller.svg)
+
+Running today’s `modernize --pattern cqrs` on the original controller in isolation reproduced these lines. **The generated code still needs review before it will compile.**
+
+<details>
+<summary>Compare the C# excerpts and check the return type</summary>
+
+**Before** · [CourseController.cs](https://github.com/wojciechowskiapp/ContosoUniversity.LegacyMigration/blob/0e9341cd73f33e949c62339645cf8d78a1459246/ContosoUniversity/Controllers/CourseController.cs#L19-L23)
+
+```csharp
+var courses = db.Courses.Include(c => c.Department);
+return View(courses.ToList());
 ```
+
+**After** · [CourseController.cs](https://github.com/wojciechowskiapp/ContosoUniversity.LegacyMigration/blob/974b444a347496ac1dcab043f44ac6d9080d7570/ContosoUniversity/Controllers/CourseController.cs#L33-L37)
+
+```csharp
+var result = await _mediator.Send(new CourseGetListQuery());
+return result.IsSuccess ? View(result.Value) : NotFound();
+```
+
+**New handler** · [CourseGetListQuery.cs](https://github.com/wojciechowskiapp/ContosoUniversity.LegacyMigration/blob/974b444a347496ac1dcab043f44ac6d9080d7570/ContosoUniversity/Application/Course/Queries/CourseGetListQuery.cs#L17-L38)
+
+```csharp
+var courses = _context.Courses.Include(c => c.Department);
+return Result.Success(courses.ToList());
+```
+
+The generated `Handle` method declares `Task<Result>` but returns a `Result<T>` directly. Check that the query and handler agree on the result type, then test that the view receives the list with its departments.
+
+</details>
 
 ## Try the MVC 5 sample
 
@@ -52,4 +79,4 @@ In this revision, replacing `--analyze-only` with `--dry-run` plans file edits i
 
 Run `dotnet test NetLift.sln`. SDK 11 builds the CLI for .NET 11. SDKs 8 through 10 select .NET 8. Building a migrated application requires an SDK that supports its target.
 
-[ContosoUniversity example](https://github.com/wojciechowskiapp/ContosoUniversity.LegacyMigration/pull/2) · [eShopModernizing example](https://github.com/wojciechowskiapp/eShopModernizing.LegacyMigration/pull/2) · [License options](LICENSE) · [AGPL-3.0](LICENSE-AGPL) · [Commercial](LICENSE-COMMERCIAL)
+[eShopModernizing example](https://github.com/wojciechowskiapp/eShopModernizing.LegacyMigration/pull/2) · [License options](LICENSE) · [AGPL-3.0](LICENSE-AGPL) · [Commercial](LICENSE-COMMERCIAL)

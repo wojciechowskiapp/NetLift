@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="596" viewBox="0 0 1024 596" role="img" aria-labelledby="title description">
+  <title id="title">How NetLift rewrote CourseController.Index</title>
+  <desc id="description">Originally the controller loaded courses and departments. The rewritten controller sends CourseGetListQuery and picks a view. CourseGetListHandler now runs the database query.</desc>
+  <style>
+    text { font-family: Consolas, "Liberation Mono", "DejaVu Sans Mono", monospace; fill: #e4eaf3; }
+    .code { font-size: 22px; }
+    .file { font-size: 21px; font-weight: bold; }
+    .method { fill: #bcc7d7; font-size: 19px; }
+    .label { font-family: "Segoe UI", "Liberation Sans", sans-serif; font-size: 16px; font-weight: bold; letter-spacing: 1.6px; }
+    .keyword { fill: #d3a6ff; }
+    .call { fill: #87c6ff; }
+    .data { fill: #ffc98b; }
+    .query { fill: #70e3c2; }
+  </style>
+
+  <rect width="1024" height="596" rx="18" fill="#10151e"/>
+
+  <!-- Flow between the original action, its replacement and the query handler. -->
+  <path d="M53 88V220m-7 -8 7 8 7 -8" fill="none" stroke="#71819b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M53 277V409m-7 -8 7 8 7 -8" fill="none" stroke="#52c7ad" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <g stroke-width="2.5" fill="#10151e">
+    <circle cx="53" cy="61" r="20" stroke="#ffc98b"/>
+    <circle cx="53" cy="250" r="20" stroke="#70e3c2"/>
+    <circle cx="53" cy="439" r="20" stroke="#70e3c2"/>
+  </g>
+  <g stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M45 61H61" stroke="#ffc98b"/>
+    <path d="M45 250H61M53 242V258" stroke="#70e3c2"/>
+    <path d="M45 439H61M53 431V447" stroke="#70e3c2"/>
+  </g>
+
+  <rect x="95" y="26" width="899" height="166" rx="12" fill="#1b212c" stroke="#333d4e"/>
+  <path d="M95 92H994" stroke="#333d4e"/>
+  <text x="121" y="67" class="label data">BEFORE</text>
+  <text x="254" y="68" class="file">CourseController.cs</text>
+  <text x="966" y="68" class="method" text-anchor="end">Index()</text>
+  <g class="code">
+    <text x="121" y="131"><tspan class="keyword">var</tspan> courses = <tspan class="data">db.Courses</tspan>.<tspan class="call">Include</tspan>(c =&gt; c.Department);</text>
+    <text x="121" y="164" xml:space="preserve"><tspan class="keyword">return</tspan> <tspan class="call">View</tspan>(courses.<tspan class="call">ToList</tspan>());</text>
+  </g>
+
+  <rect x="95" y="215" width="899" height="166" rx="12" fill="#19242e" stroke="#314854"/>
+  <path d="M95 281H994" stroke="#314854"/>
+  <text x="121" y="256" class="label query">AFTER</text>
+  <text x="254" y="257" class="file">CourseController.cs</text>
+  <text x="966" y="257" class="method" text-anchor="end">Index()</text>
+  <g class="code">
+    <text x="121" y="320" xml:space="preserve"><tspan class="keyword">var</tspan> result = <tspan class="keyword">await</tspan> _mediator.<tspan class="call">Send</tspan>(<tspan class="keyword">new</tspan> <tspan class="query">CourseGetListQuery</tspan>());</text>
+    <text x="121" y="353"><tspan class="keyword">return</tspan> result.IsSuccess ? <tspan class="call">View</tspan>(result.Value) : <tspan class="call">NotFound</tspan>();</text>
+  </g>
+
+  <rect x="95" y="404" width="899" height="166" rx="12" fill="#19242e" stroke="#314854"/>
+  <path d="M95 470H994" stroke="#314854"/>
+  <text x="121" y="445" class="label query">NEW FILE</text>
+  <text x="254" y="446" class="file query">CourseGetListQuery.cs</text>
+  <text x="966" y="446" class="method" text-anchor="end">CourseGetListHandler.Handle()</text>
+  <g class="code">
+    <text x="121" y="509"><tspan class="keyword">var</tspan> courses = <tspan class="data">_context.Courses</tspan>.<tspan class="call">Include</tspan>(c =&gt; c.Department);</text>
+    <text x="121" y="542"><tspan class="keyword">return</tspan> Result.<tspan class="call">Success</tspan>(courses.<tspan class="call">ToList</tspan>());</text>
+  </g>
+</svg>
