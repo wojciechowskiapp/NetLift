@@ -5,8 +5,8 @@ NetLift uses Roslyn to help move ASP.NET MVC 5 and Web API projects from .NET Fr
 In ContosoUniversity, [one 46-line action](https://github.com/wojciechowskiapp/ContosoUniversity.LegacyMigration/blob/0e9341cd73f33e949c62339645cf8d78a1459246/ContosoUniversity/Controllers/StudentsController.cs#L21-L66) remembered the last search, filtered students, chose a sort order and loaded three rows per page. Here’s the same job split between a short controller and a query handler.
 
 <picture>
-  <source media="(max-width: 700px)" srcset="docs/students-mobile.svg">
-  <img src="docs/students.svg" alt="Before, StudentsController.Index filtered, sorted and paged the class list. After review, the action awaits sender.Send(query, ct) and returns a view. StudentsGetListHandler awaits CountAsync and ToListAsync with the same cancellation token.">
+  <source media="(max-width: 700px)" srcset="docs/students-mobile.svg?v=2">
+  <img src="docs/students.svg?v=2" alt="Before, StudentsController.Index filtered, sorted and paged the class list. After review, the action awaits sender.Send(query, ct) and returns a view. StudentsGetListHandler awaits CountAsync and ToListAsync with the same cancellation token.">
 </picture>
 
 **NetLift generated** an [async controller action](https://github.com/wojciechowskiapp/ContosoUniversity.LegacyMigration/blob/974b444a347496ac1dcab043f44ac6d9080d7570/ContosoUniversity/Controllers/StudentsController.cs#L33-L39) and a [query handler](https://github.com/wojciechowskiapp/ContosoUniversity.LegacyMigration/blob/974b444a347496ac1dcab043f44ac6d9080d7570/ContosoUniversity/Application/Students/Queries/StudentsGetListQuery.cs#L61-L114) in the original .NET 8 migration. The controller awaited the mediator, but the handler still used synchronous `ToPagedList` and its result types didn’t match.

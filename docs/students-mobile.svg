@@ -23,40 +23,40 @@
     <path d="M0 89H568" stroke="#333d4e"/>
     <rect x="1" y="767" width="566" height="92" fill="#312c29"/>
     <path d="M1 767v92" stroke="#e9b374" stroke-width="3"/>
-    <g class="code" xml:space="preserve">
+    <g class="code">
       <text x="23" y="118"><tspan class="keyword">public</tspan> <tspan class="type">ActionResult</tspan> <tspan class="call">Index</tspan>(</text>
-      <text x="23" y="141">  <tspan class="keyword">string</tspan> sortOrder, <tspan class="keyword">string</tspan> currentFilter,</text>
-      <text x="23" y="164">  <tspan class="keyword">string</tspan> searchString, <tspan class="keyword">int</tspan>? page)</text>
+      <text x="51" y="141"><tspan class="keyword">string</tspan> sortOrder, <tspan class="keyword">string</tspan> currentFilter,</text>
+      <text x="51" y="164"><tspan class="keyword">string</tspan> searchString, <tspan class="keyword">int</tspan>? page)</text>
       <text x="23" y="187">{</text>
-      <text x="23" y="210">  ViewBag.Currentsort = sortOrder;</text>
-      <text x="23" y="233">  <tspan class="muted">…</tspan></text>
-      <text x="23" y="256">  <tspan class="keyword">if</tspan> (searchString != <tspan class="keyword">null</tspan>) {</text>
-      <text x="23" y="279">    page = <tspan class="amber">1</tspan>;</text>
-      <text x="23" y="302">  } <tspan class="keyword">else</tspan> {</text>
-      <text x="23" y="325">    searchString = currentFilter;</text>
-      <text x="23" y="348">  }</text>
-      <text x="23" y="371">  <tspan class="muted">…</tspan></text>
-      <text x="23" y="394">  <tspan class="keyword">var</tspan> students = <tspan class="keyword">from</tspan> s <tspan class="keyword">in</tspan> db.Students</text>
-      <text x="23" y="417">                 <tspan class="keyword">select</tspan> s;</text>
-      <text x="23" y="440">  <tspan class="keyword">if</tspan> (!<tspan class="keyword">string</tspan>.<tspan class="call">IsNullOrEmpty</tspan>(searchString))</text>
-      <text x="23" y="463">  {</text>
-      <text x="23" y="486">    students = students.<tspan class="call">Where</tspan>(s =&gt;</text>
-      <text x="23" y="509">      s.LastName.<tspan class="call">Contains</tspan>(searchString)</text>
-      <text x="23" y="532">      || s.FirstMidName</text>
-      <text x="23" y="555">        .<tspan class="call">Contains</tspan>(searchString));</text>
-      <text x="23" y="578">  }</text>
-      <text x="23" y="601">  <tspan class="keyword">switch</tspan> (sortOrder)</text>
-      <text x="23" y="624">  {</text>
-      <text x="23" y="647">    <tspan class="keyword">case</tspan> <tspan class="amber">"name_desc"</tspan>:</text>
-      <text x="23" y="670">      students = students</text>
-      <text x="23" y="693">        .<tspan class="call">OrderByDescending</tspan>(s =&gt; s.LastName);</text>
-      <text x="23" y="716">      <tspan class="keyword">break</tspan>;</text>
-      <text x="23" y="739">    <tspan class="muted">…</tspan></text>
-      <text x="23" y="762">  }</text>
-      <text x="23" y="785">  <tspan class="keyword">int</tspan> pageSize = <tspan class="amber">3</tspan>;</text>
-      <text x="23" y="808">  <tspan class="keyword">int</tspan> pageNumber = (page ?? <tspan class="amber">1</tspan>);</text>
-      <text x="23" y="831">  <tspan class="keyword">return</tspan> <tspan class="call">View</tspan>(students.<tspan class="call">ToPagedList</tspan>(</text>
-      <text x="23" y="854">    pageNumber, pageSize));</text>
+      <text x="51" y="210">ViewBag.Currentsort = sortOrder;</text>
+      <text x="51" y="233"><tspan class="muted">…</tspan></text>
+      <text x="51" y="256"><tspan class="keyword">if</tspan> (searchString != <tspan class="keyword">null</tspan>) {</text>
+      <text x="79" y="279">page = <tspan class="amber">1</tspan>;</text>
+      <text x="51" y="302">} <tspan class="keyword">else</tspan> {</text>
+      <text x="79" y="325">searchString = currentFilter;</text>
+      <text x="51" y="348">}</text>
+      <text x="51" y="371"><tspan class="muted">…</tspan></text>
+      <text x="51" y="394"><tspan class="keyword">var</tspan> students =</text>
+      <text x="79" y="417"><tspan class="keyword">from</tspan> s <tspan class="keyword">in</tspan> db.Students <tspan class="keyword">select</tspan> s;</text>
+      <text x="51" y="440"><tspan class="keyword">if</tspan> (!<tspan class="keyword">string</tspan>.<tspan class="call">IsNullOrEmpty</tspan>(searchString))</text>
+      <text x="51" y="463">{</text>
+      <text x="79" y="486">students = students.<tspan class="call">Where</tspan>(s =&gt;</text>
+      <text x="107" y="509">s.LastName.<tspan class="call">Contains</tspan>(searchString)</text>
+      <text x="107" y="532">|| s.FirstMidName</text>
+      <text x="135" y="555">.<tspan class="call">Contains</tspan>(searchString));</text>
+      <text x="51" y="578">}</text>
+      <text x="51" y="601"><tspan class="keyword">switch</tspan> (sortOrder)</text>
+      <text x="51" y="624">{</text>
+      <text x="79" y="647"><tspan class="keyword">case</tspan> <tspan class="amber">"name_desc"</tspan>:</text>
+      <text x="107" y="670">students = students</text>
+      <text x="135" y="693">.<tspan class="call">OrderByDescending</tspan>(s =&gt; s.LastName);</text>
+      <text x="107" y="716"><tspan class="keyword">break</tspan>;</text>
+      <text x="79" y="739"><tspan class="muted">…</tspan></text>
+      <text x="51" y="762">}</text>
+      <text x="51" y="785"><tspan class="keyword">int</tspan> pageSize = <tspan class="amber">3</tspan>;</text>
+      <text x="51" y="808"><tspan class="keyword">int</tspan> pageNumber = (page ?? <tspan class="amber">1</tspan>);</text>
+      <text x="51" y="831"><tspan class="keyword">return</tspan> <tspan class="call">View</tspan>(students.<tspan class="call">ToPagedList</tspan>(</text>
+      <text x="79" y="854">pageNumber, pageSize));</text>
       <text x="23" y="877">}</text>
     </g>
   </g>
@@ -69,14 +69,14 @@
     <path d="M0 89H568" stroke="#314854"/>
     <rect x="1" y="215" width="566" height="23" fill="#163739"/>
     <path d="M1 215v23" stroke="#62d6bb" stroke-width="3"/>
-    <g class="code" xml:space="preserve">
+    <g class="code">
       <text x="23" y="118">[<tspan class="muted">HttpGet</tspan>]</text>
       <text x="23" y="141"><tspan class="keyword">public</tspan> <tspan class="keyword">async</tspan> <tspan class="type">Task</tspan>&lt;<tspan class="type">IActionResult</tspan>&gt; <tspan class="call">Index</tspan>(</text>
-      <text x="23" y="164">  [<tspan class="muted">FromQuery</tspan>] <tspan class="type">StudentsGetListQuery</tspan> query,</text>
-      <text x="23" y="187">  <tspan class="type">CancellationToken</tspan> <tspan class="green">ct</tspan>)</text>
+      <text x="51" y="164">[<tspan class="muted">FromQuery</tspan>] <tspan class="type">StudentsGetListQuery</tspan> query,</text>
+      <text x="51" y="187"><tspan class="type">CancellationToken</tspan> <tspan class="green">ct</tspan>)</text>
       <text x="23" y="210">{</text>
-      <text x="23" y="233">  <tspan class="keyword">var</tspan> page = <tspan class="green">await</tspan> sender.<tspan class="green">Send</tspan>(query, <tspan class="green">ct</tspan>);</text>
-      <text x="23" y="256">  <tspan class="keyword">return</tspan> <tspan class="call">View</tspan>(page);</text>
+      <text x="51" y="233"><tspan class="keyword">var</tspan> page = <tspan class="green">await</tspan> sender.<tspan class="green">Send</tspan>(query, <tspan class="green">ct</tspan>);</text>
+      <text x="51" y="256"><tspan class="keyword">return</tspan> <tspan class="call">View</tspan>(page);</text>
       <text x="23" y="279">}</text>
     </g>
   </g>
@@ -91,22 +91,22 @@
     <path d="M1 215v46" stroke="#62d6bb" stroke-width="3"/>
     <rect x="1" y="284" width="566" height="92" fill="#163739"/>
     <path d="M1 284v92" stroke="#62d6bb" stroke-width="3"/>
-    <g class="code" xml:space="preserve">
+    <g class="code">
       <text x="23" y="118"><tspan class="keyword">public</tspan> <tspan class="keyword">async</tspan> <tspan class="type">Task</tspan>&lt;<tspan class="type">StudentPage</tspan>&gt; <tspan class="call">Handle</tspan>(</text>
-      <text x="23" y="141">  <tspan class="type">StudentsGetListQuery</tspan> query,</text>
-      <text x="23" y="164">  <tspan class="type">CancellationToken</tspan> <tspan class="green">ct</tspan>)</text>
+      <text x="51" y="141"><tspan class="type">StudentsGetListQuery</tspan> query,</text>
+      <text x="51" y="164"><tspan class="type">CancellationToken</tspan> <tspan class="green">ct</tspan>)</text>
       <text x="23" y="187">{</text>
-      <text x="23" y="210">  <tspan class="muted">…</tspan></text>
-      <text x="23" y="233">  <tspan class="keyword">var</tspan> total = <tspan class="green">await</tspan> students</text>
-      <text x="23" y="256">    .<tspan class="green">CountAsync</tspan>(<tspan class="green">ct</tspan>);</text>
-      <text x="23" y="279">  <tspan class="muted">…</tspan></text>
-      <text x="23" y="302">  <tspan class="keyword">var</tspan> rows = <tspan class="green">await</tspan> sorted</text>
-      <text x="23" y="325">    .<tspan class="call">ThenBy</tspan>(s =&gt; s.Id)</text>
-      <text x="23" y="348">    .<tspan class="call">Skip</tspan>(offset).<tspan class="call">Take</tspan>(PageSize)</text>
-      <text x="23" y="371">    .<tspan class="green">ToListAsync</tspan>(<tspan class="green">ct</tspan>);</text>
-      <text x="23" y="394">  <tspan class="keyword">return</tspan> <tspan class="keyword">new</tspan> <tspan class="type">StudentPage</tspan>(</text>
-      <text x="23" y="417">    rows, total, page, filter,</text>
-      <text x="23" y="440">    query.SortOrder);</text>
+      <text x="51" y="210"><tspan class="muted">…</tspan></text>
+      <text x="51" y="233"><tspan class="keyword">var</tspan> total = <tspan class="green">await</tspan> students</text>
+      <text x="79" y="256">.<tspan class="green">CountAsync</tspan>(<tspan class="green">ct</tspan>);</text>
+      <text x="51" y="279"><tspan class="muted">…</tspan></text>
+      <text x="51" y="302"><tspan class="keyword">var</tspan> rows = <tspan class="green">await</tspan> sorted</text>
+      <text x="79" y="325">.<tspan class="call">ThenBy</tspan>(s =&gt; s.Id)</text>
+      <text x="79" y="348">.<tspan class="call">Skip</tspan>(offset).<tspan class="call">Take</tspan>(PageSize)</text>
+      <text x="79" y="371">.<tspan class="green">ToListAsync</tspan>(<tspan class="green">ct</tspan>);</text>
+      <text x="51" y="394"><tspan class="keyword">return</tspan> <tspan class="keyword">new</tspan> <tspan class="type">StudentPage</tspan>(</text>
+      <text x="79" y="417">rows, total, page, filter,</text>
+      <text x="79" y="440">query.SortOrder);</text>
       <text x="23" y="463">}</text>
     </g>
   </g>
